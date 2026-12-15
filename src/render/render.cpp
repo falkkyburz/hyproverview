@@ -12,7 +12,9 @@
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 #include <hyprland/src/desktop/state/WindowState.hpp>
+#include <hyprland/src/desktop/view/LayerSurface.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/protocols/core/Compositor.hpp>
 #include <hyprland/src/desktop/view/types/Geometric.hpp>
 #include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
 #include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
@@ -27,7 +29,9 @@
 #include <hyprland/src/render/scene/SceneSelection.hpp>
 #include <hyprland/src/render/pass/PassElement.hpp>
 #include <hyprland/src/render/pass/RendererHintsPassElement.hpp>
+#include <hyprland/src/render/pass/TexPassElement.hpp>
 #include <hyprland/src/workspace/HLWorkspace.hpp>
+#include <hyprland/protocols/wlr-layer-shell-unstable-v1.hpp>
 #include <hyprutils/math/Box.hpp>
 #include <hyprutils/math/Vector2D.hpp>
 
@@ -431,6 +435,32 @@ void render_workspace_at_box(CRenderContext& ctx, PHLMONITOR monitor, PHLWORKSPA
     }
 }
 
+static void render_monitor_wallpaper_at_box(CRenderContext& ctx, PHLMONITOR monitor,
+                                            const Time::steady_tp& time, const CBox& box) {
+    (void)time;
+    if (!monitor || box.empty())
+        return;
+
+    for (const auto& ref : monitor->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND]) {
+        const auto LAYER = ref.lock();
+        if (!LAYER || !LAYER->mapped())
+            continue;
+        const auto SURFACE = LAYER->wlSurface();
+        if (!SURFACE)
+            continue;
+        const auto RESOURCE = SURFACE->resource();
+        if (!RESOURCE || !RESOURCE->m_current.texture)
+            continue;
+
+        CTexPassElement::SRenderData data;
+        data.tex     = RESOURCE->m_current.texture;
+        data.box     = box;
+        data.clipBox = box;
+        data.a       = 1.F;
+        IHyprRenderer::addPassElement(ctx, makeUnique<CTexPassElement>(std::move(data)));
+    }
+}
+
 void render_workspace_windows_at_box(CRenderContext& ctx, PHLMONITOR monitor,
                                      PHLWORKSPACE workspace, const Time::steady_tp& time,
                                      CBox box) {
@@ -438,6 +468,10 @@ void render_workspace_windows_at_box(CRenderContext& ctx, PHLMONITOR monitor,
         return;
     if (workspace->m_monitor != monitor || monitor->m_size.x <= 1.0 || monitor->m_size.y <= 1.0)
         return;
+
+    // Draw the monitor's wallpaper/background layer scaled into the thumbnail first,
+    // so empty workspaces (and uncovered areas) show wallpaper instead of transparency.
+    render_monitor_wallpaper_at_box(ctx, monitor, time, box);
 
     // Compose the thumbnail from each window's goal geometry instead of rendering
     // the live workspace scene, so layout animations do not make thumbnails flicker.
