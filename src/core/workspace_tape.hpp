@@ -18,8 +18,8 @@ namespace Hypro {
         double marginX      = 24.0;
         double gap          = 12.0;
         double height       = 96.0;
-        double minTileWidth = 120.0;
-        double maxTileWidth = 260.0;
+        double minTileWidth = 1.0;
+        double maxTileWidth = 1e9;
     };
 
     struct SWorkspaceTapeLayout {

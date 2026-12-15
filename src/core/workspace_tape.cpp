@@ -25,9 +25,18 @@ namespace Hypro {
         SWorkspaceTapeLayout layout;
         layout.tileHeight = nonNegative(options.height);
 
-        const double ASPECT = std::isfinite(monitorAspect) ? monitorAspect : 0.0;
-        const double RAW_W  = ASPECT > 0.0 ? layout.tileHeight * ASPECT : options.minTileWidth;
-        layout.tileWidth    = clampToRange(RAW_W, options.minTileWidth, options.maxTileWidth);
+        const double ASPECT =
+            std::isfinite(monitorAspect) && monitorAspect > 0.0 ? monitorAspect : 0.0;
+        if (ASPECT > 0.0) {
+            const double RAW_W = layout.tileHeight * ASPECT;
+            layout.tileWidth   = clampToRange(RAW_W, options.minTileWidth, options.maxTileWidth);
+            // Preserve the monitor's aspect ratio even when explicit clamps are configured.
+            if (layout.tileWidth > 0.0)
+                layout.tileHeight = layout.tileWidth / ASPECT;
+        } else {
+            layout.tileWidth =
+                clampToRange(options.minTileWidth, options.minTileWidth, options.maxTileWidth);
+        }
 
         const double MARGIN     = nonNegative(options.marginX);
         const double GAP        = nonNegative(options.gap);

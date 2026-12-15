@@ -149,8 +149,8 @@ namespace Hypro {
         double marginX = 24.0;
         double gap = 12.0;
         double height = 96.0;
-        double minTileWidth = 120.0;
-        double maxTileWidth = 260.0;
+        double minTileWidth = 1.0;
+        double maxTileWidth = 1e9;
     };
     struct SWorkspaceTapeLayout {
         std::vector<SBox> tiles; // monitor-local logical coordinates, scroll applied
@@ -174,7 +174,9 @@ namespace Hypro {
 }
 ```
 Tape tile width is derived from `height * monitorAspect`, clamped to
-`[minTileWidth, maxTileWidth]`. Items are laid out left to right starting at
+`[minTileWidth, maxTileWidth]`; if a clamp changes the width, tile height is
+adjusted so the preview always preserves the monitor aspect ratio (portrait
+monitors get portrait tape tiles rather than stretched wide tiles). Items are laid out left to right starting at
 `marginX - scrollOffset`. `maxScroll` is `max(0, contentWidth - viewportWidth)`.
 Placeholders are laid out like any other item.
 

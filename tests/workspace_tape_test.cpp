@@ -46,9 +46,12 @@ namespace {
 
         const auto WIDE = layoutWorkspaceTape(ITEMS, 1000.0, 10.0, 4.0, options);
         expect(near(WIDE.tileWidth, 260.0), "tile width clamps to maxTileWidth");
+        expect(near(WIDE.tileWidth / WIDE.tileHeight, 4.0), "max-clamped tile preserves aspect");
 
         const auto NARROW = layoutWorkspaceTape(ITEMS, 1000.0, 10.0, 0.5, options);
         expect(near(NARROW.tileWidth, 120.0), "tile width clamps to minTileWidth");
+        expect(near(NARROW.tileWidth / NARROW.tileHeight, 0.5),
+               "min-clamped tile preserves aspect");
 
         const auto INVALID_ASPECT = layoutWorkspaceTape(ITEMS, 1000.0, 10.0, 0.0, options);
         expect(near(INVALID_ASPECT.tileWidth, 120.0),
@@ -122,7 +125,7 @@ namespace {
         expect(EMPTY_LAYOUT.tiles.empty(), "empty items produce no tiles");
         expect(near(EMPTY_LAYOUT.contentWidth, 0.0), "empty content width is zero");
         expect(near(EMPTY_LAYOUT.maxScroll, 0.0), "empty max scroll is zero");
-        expect(near(EMPTY_LAYOUT.tileWidth, 120.0), "empty layout still derives tile width");
+        expect(near(EMPTY_LAYOUT.tileWidth, 100.0), "empty layout still derives tile width");
     }
 
     void testHitTesting() {
