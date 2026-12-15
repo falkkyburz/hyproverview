@@ -118,7 +118,9 @@ All settings live under `plugin.hyproverview` (Lua) / `plugin:hyproverview:*`:
   `tape_drop_background`, `tape_placeholder_col`, `tape_text_color`,
   `tape_text_size`
 - `show_new_workspace`, `tape_show_specials`, `tape_live_previews`, `drag_threshold`
-- `gesture_open`, `gesture_open_fingers`, `gesture_open_distance`
+- `gesture_open`, `gesture_open_fingers`, `gesture_open_distance` (set
+  `gesture_open = 0` to leave touchpad swipes to Hyprland `hl.gesture`
+  callbacks that use `hl.plugin.hyproverview.navigate`)
 - `keys_left`, `keys_right`, `keys_up`, `keys_down`, `keys_default_action`,
   `keys_bring`, `keys_bring_replace`, `keys_close`, `keys_filter_toggle`,
   `keys_filter_close`, `keys_filter_bring`, `keys_filter_bring_replace`,

@@ -118,6 +118,11 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         });
     swipeBegin = Event::bus()->m_events.gesture.swipe.begin.listen(
         [](const IPointer::SSwipeBeginEvent& event, Event::SCallbackInfo& info) {
+            // With the built-in gesture disabled, leave all swipes to Hyprland so
+            // user-configured hl.gesture callbacks can drive the overview.
+            if (*HyproConfig::PGESTUREOPEN() == 0)
+                return;
+
             if (g_pOverview && !g_pOverview->isSuspended()) {
                 info.cancelled = g_pOverview->swipeBegin(event.fingers);
                 return;
@@ -125,8 +130,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
             swipeOpenTracking   = false;
             swipeOpenedOverview = false;
-            if (*HyproConfig::PGESTUREOPEN() == 0 ||
-                event.fingers != static_cast<uint32_t>(*HyproConfig::PGESTUREFINGERS()))
+            if (event.fingers != static_cast<uint32_t>(*HyproConfig::PGESTUREFINGERS()))
                 return;
 
             swipeOpenTracking = true;
@@ -136,6 +140,9 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         });
     swipeUpdate = Event::bus()->m_events.gesture.swipe.update.listen(
         [](const IPointer::SSwipeUpdateEvent& event, Event::SCallbackInfo& info) {
+            if (*HyproConfig::PGESTUREOPEN() == 0)
+                return;
+
             if (g_pOverview && !g_pOverview->isSuspended()) {
                 if (swipeOpenedOverview) {
                     info.cancelled = true;
@@ -166,6 +173,9 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         });
     swipeEnd = Event::bus()->m_events.gesture.swipe.end.listen(
         [](const IPointer::SSwipeEndEvent& event, Event::SCallbackInfo& info) {
+            if (*HyproConfig::PGESTUREOPEN() == 0)
+                return;
+
             if (g_pOverview) {
                 if (swipeOpenedOverview) {
                     info.cancelled      = true;
