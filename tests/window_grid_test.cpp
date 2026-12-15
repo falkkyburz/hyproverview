@@ -96,8 +96,16 @@ namespace {
             const double EXPECTED_ASPECT = SIZES[i].w / SIZES[i].h;
             expect(near(TILE.w / TILE.h, EXPECTED_ASPECT), "tile lost its aspect ratio");
 
-            const auto [ROW, COL] = windowGridVisualCell(static_cast<int>(i), LAYOUT.cols);
-            const double CENTER_X = INNER_X + COL * (CELL_W + OPTIONS.gap) + CELL_W / 2.0;
+            const int INDEX       = static_cast<int>(i);
+            const auto [ROW, COL] = windowGridVisualCell(INDEX, LAYOUT.cols);
+            const int ROW_COUNT =
+                std::min(LAYOUT.cols, static_cast<int>(SIZES.size()) - ROW * LAYOUT.cols);
+            const int SLOT =
+                ROW % 2 == 0 ? INDEX % LAYOUT.cols : ROW_COUNT - 1 - (INDEX % LAYOUT.cols);
+            const double ROW_OFFSET =
+                static_cast<double>(LAYOUT.cols - ROW_COUNT) * (CELL_W + OPTIONS.gap) / 2.0;
+            const double CENTER_X =
+                INNER_X + ROW_OFFSET + SLOT * (CELL_W + OPTIONS.gap) + CELL_W / 2.0;
             const double CENTER_Y = INNER_Y + ROW * (CELL_H + OPTIONS.gap) + CELL_H / 2.0;
             expect(near(TILE.x + TILE.w / 2.0, CENTER_X), "tile was not horizontally centered");
             expect(near(TILE.y + TILE.h / 2.0, CENTER_Y), "tile was not vertically centered");
@@ -121,6 +129,16 @@ namespace {
                "second row did not start at the right edge");
         expect(boxNear(SIX.tiles[5], {0.0, 300.0, 300.0, 300.0}),
                "second row did not end at the left edge");
+    }
+
+    void testPartialRowCentering() {
+        const auto FIVE = layoutWindowGrid(std::vector<SSize>(5, {100.0, 100.0}),
+                                           {0.0, 0.0, 900.0, 600.0}, {0.0, 0.0});
+        expect(FIVE.cols == 3 && FIVE.rows == 2, "five square windows did not produce a 3x2 grid");
+        expect(boxNear(FIVE.tiles[3], {450.0, 300.0, 300.0, 300.0}),
+               "rightmost partial-row tile was not centered");
+        expect(boxNear(FIVE.tiles[4], {150.0, 300.0, 300.0, 300.0}),
+               "leftmost partial-row tile was not centered");
     }
 
     void testLayoutDegenerateInputs() {
@@ -295,6 +313,7 @@ int main() {
     testLayoutDimensions();
     testLayoutInvariantsAndAspect();
     testExactTilePlacement();
+    testPartialRowCentering();
     testLayoutDegenerateInputs();
     testSerpentineMapping();
     testSelectionMovement();

@@ -47,14 +47,21 @@ namespace Hypro {
         const double cellH  = std::max(MIN_AREA_SIZE, (areaH - gap * (rows - 1)) / rows);
 
         for (std::size_t i = 0; i < windowSizes.size(); ++i) {
-            const auto [row, col] = windowGridVisualCell(static_cast<int>(i), cols);
-            const auto&  winSize  = windowSizes[i];
-            const double scale    = std::min(cellW / std::max(MIN_WINDOW_SIZE, winSize.w),
-                                             cellH / std::max(MIN_WINDOW_SIZE, winSize.h));
-            const double w        = std::max(MIN_WINDOW_SIZE, winSize.w * scale);
-            const double h        = std::max(MIN_WINDOW_SIZE, winSize.h * scale);
-            const double x        = area.x + margin + col * (cellW + gap) + (cellW - w) / 2.0;
-            const double y        = area.y + margin + row * (cellH + gap) + (cellH - h) / 2.0;
+            const int INDEX      = static_cast<int>(i);
+            const int ROW        = INDEX / cols;
+            const int COL_IN_ROW = INDEX % cols;
+            const int ROW_COUNT = std::min(cols, static_cast<int>(windowSizes.size()) - ROW * cols);
+            // Keep serpentine order within a row, but center an incomplete final row.
+            const int    SLOT       = ROW % 2 == 0 ? COL_IN_ROW : ROW_COUNT - 1 - COL_IN_ROW;
+            const double ROW_OFFSET = static_cast<double>(cols - ROW_COUNT) * (cellW + gap) / 2.0;
+            const auto&  winSize    = windowSizes[i];
+            const double scale      = std::min(cellW / std::max(MIN_WINDOW_SIZE, winSize.w),
+                                               cellH / std::max(MIN_WINDOW_SIZE, winSize.h));
+            const double w          = std::max(MIN_WINDOW_SIZE, winSize.w * scale);
+            const double h          = std::max(MIN_WINDOW_SIZE, winSize.h * scale);
+            const double x =
+                area.x + margin + ROW_OFFSET + SLOT * (cellW + gap) + (cellW - w) / 2.0;
+            const double y = area.y + margin + ROW * (cellH + gap) + (cellH - h) / 2.0;
 
             layout.tiles.push_back({x, y, w, h});
         }
