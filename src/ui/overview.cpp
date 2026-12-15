@@ -209,12 +209,27 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
     windowChangeHooks.push_back(EVENTS.window.moveToWorkspace.listen(refreshWindows));
     windowChangeHooks.push_back(EVENTS.window.active.listen(refreshWindows));
     windowChangeHooks.push_back(EVENTS.window.floating.listen(refreshWindows));
+    windowChangeHooks.push_back(EVENTS.window.fullscreen.listen(refreshWindows));
+    windowChangeHooks.push_back(EVENTS.window.minimize.listen([this](PHLWINDOW, bool) {
+        windowsDirty = true;
+        damage();
+    }));
+    windowChangeHooks.push_back(EVENTS.window.pin.listen(refreshWindows));
+    windowChangeHooks.push_back(EVENTS.window.updateRules.listen(refreshWindows));
     windowChangeHooks.push_back(EVENTS.workspace.createdEarly.listen(refreshWorkspaces));
     windowChangeHooks.push_back(EVENTS.workspace.createdLate.listen(refreshWorkspaces));
     windowChangeHooks.push_back(EVENTS.workspace.removed.listen(refreshWorkspaces));
     windowChangeHooks.push_back(EVENTS.workspace.renamed.listen(refreshWorkspaces));
     windowChangeHooks.push_back(EVENTS.workspace.moveToMonitor.listen(refreshWorkspaces));
     windowChangeHooks.push_back(EVENTS.workspace.active.listen(refreshWorkspaces));
+    windowChangeHooks.push_back(
+        EVENTS.workspace.specialActive.listen([this](PHLWORKSPACE, PHLMONITOR) {
+            workspacesDirty = true;
+            windowsDirty    = true;
+            damage();
+        }));
+    windowChangeHooks.push_back(EVENTS.monitor.added.listen(refreshWindows));
+    windowChangeHooks.push_back(EVENTS.monitor.removed.listen(refreshWindows));
     windowChangeHooks.push_back(EVENTS.monitor.layoutChanged.listen(refreshWindows));
     windowChangeHooks.push_back(EVENTS.config.props_refreshed.listen([this](bool) {
         windowsDirty    = true;
@@ -508,6 +523,7 @@ void CCombinedOverview::selectAt(const Vector2D& globalPos) {
 
     if (const auto TAPE_INDEX = hoveredWorkspaceIndex(); TAPE_INDEX >= 0) {
         selectWorkspace(TAPE_INDEX, true);
+        close(false);
         return;
     }
 
@@ -539,6 +555,7 @@ void CCombinedOverview::pointerPress(const Vector2D& globalPos, uint32_t button)
 
     if (const auto TAPE_INDEX = hoveredWorkspaceIndex(); TAPE_INDEX >= 0) {
         selectWorkspace(TAPE_INDEX, true);
+        close(false);
         return;
     }
 
@@ -731,8 +748,10 @@ void CCombinedOverview::touchUp() {
         if (!WAS_SCROLLING_TAPE) {
             const Hypro::SPoint POINT{LOCAL.x, LOCAL.y};
             const int           INDEX = Hypro::workspaceTapeIndexAt(tapeLayout, POINT);
-            if (INDEX >= 0)
+            if (INDEX >= 0) {
                 selectWorkspace(INDEX, true);
+                close(false);
+            }
         }
         damage();
         return;
@@ -900,6 +919,17 @@ void CCombinedOverview::applyDropTarget(const Hypro::SDropTarget& target) {
     Desktop::globalWindowController()->moveWindowToWorkspace(dragWindow, workspace);
     windowsDirty    = true;
     workspacesDirty = true;
+    damage();
+
+    // The destination workspace's thumbnail can update one loop iteration later once
+    // the window presentation/workspace state has fully settled.
+    const auto MONITOR = pMonitor.lock();
+    if (MONITOR && EventLoop::mgr()) {
+        EventLoop::mgr()->doLater([MONITOR] {
+            if (Render::renderer())
+                Render::renderer()->damageMonitor(MONITOR);
+        });
+    }
 }
 
 void CCombinedOverview::toggleFilterMode() {
@@ -986,6 +1016,15 @@ void CCombinedOverview::focusWindow(const PHLWINDOW& window, bool bring, bool re
 
     if ((bring || replaceInitial) && TARGET_WORKSPACE && window->m_workspace != TARGET_WORKSPACE) {
         Desktop::globalWindowController()->moveWindowToWorkspace(window, TARGET_WORKSPACE);
+    }
+
+    // Clicking a window on another workspace must switch to that workspace first.
+    if (window->m_workspace && !workspaceIsSpecial(window->m_workspace)) {
+        const auto TARGET_MONITOR = window->m_workspace->m_monitor.lock() ?
+            window->m_workspace->m_monitor.lock() :
+            pMonitor.lock();
+        if (TARGET_MONITOR && TARGET_MONITOR->m_activeWorkspace != window->m_workspace)
+            TARGET_MONITOR->changeWorkspace(window->m_workspace);
     }
 
     FOCUSSTATE->fullWindowFocus(window, Desktop::FOCUS_REASON_KEYBIND);

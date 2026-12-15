@@ -77,15 +77,18 @@ namespace {
                "content width includes margins and gaps");
         expect(near(LAYOUT.maxScroll, 0.0), "wide viewport has no scroll");
 
-        expect(near(LAYOUT.tiles[0].x, 24.0), "first tile starts at marginX");
+        const double CENTERED_X0 = (1000.0 - 522.0) / 2.0 + 24.0;
+        expect(near(LAYOUT.tiles[0].x, CENTERED_X0),
+               "first tile is centered when the tape fits the viewport");
         expect(near(LAYOUT.tiles[0].y, 10.0), "tile top matches layout top");
         expect(near(LAYOUT.tiles[0].w, 150.0), "tile width stored");
         expect(near(LAYOUT.tiles[0].h, 100.0), "tile height stored");
-        expect(near(LAYOUT.tiles[1].x, 24.0 + 150.0 + 12.0), "second tile x");
-        expect(near(LAYOUT.tiles[2].x, 24.0 + 2.0 * (150.0 + 12.0)), "third tile x");
+        expect(near(LAYOUT.tiles[1].x, CENTERED_X0 + 150.0 + 12.0), "second tile x");
+        expect(near(LAYOUT.tiles[2].x, CENTERED_X0 + 2.0 * (150.0 + 12.0)), "third tile x");
 
         const auto SCROLLED = layoutWorkspaceTape(ITEMS, 1000.0, 10.0, 1.5, options, 50.0);
-        expect(near(SCROLLED.tiles[0].x, 24.0), "scroll clamps to zero when unsupported");
+        expect(near(SCROLLED.tiles[0].x, CENTERED_X0),
+               "scroll clamps to zero and stays centered when unsupported");
 
         const auto NARROW = layoutWorkspaceTape(ITEMS, 300.0, 10.0, 1.5, options, 50.0);
         expect(near(NARROW.maxScroll, 522.0 - 300.0), "maxScroll = contentWidth - viewportWidth");
@@ -116,7 +119,7 @@ namespace {
 
         const auto LAYOUT = layoutWorkspaceTape(items, 1000.0, 0.0, 2.0, options);
         expect(LAYOUT.tiles.size() == 3, "placeholder is laid out like an item");
-        expect(near(LAYOUT.tiles[2].x, 10.0 + 2.0 * (LAYOUT.tileWidth + 5.0)),
+        expect(near(LAYOUT.tiles[2].x, LAYOUT.tiles[0].x + 2.0 * (LAYOUT.tileWidth + 5.0)),
                "placeholder has regular spacing");
         expect(near(LAYOUT.tiles[2].w, LAYOUT.tileWidth), "placeholder has regular width");
 
@@ -135,23 +138,24 @@ namespace {
         options.gap     = 10.0;
         options.height  = 60.0;
 
-        const auto LAYOUT = layoutWorkspaceTape(ITEMS, 1000.0, 30.0, 2.0, options);
-        const auto W      = LAYOUT.tileWidth;
-        const auto H      = LAYOUT.tileHeight;
+        const auto   LAYOUT = layoutWorkspaceTape(ITEMS, 1000.0, 30.0, 2.0, options);
+        const auto   W      = LAYOUT.tileWidth;
+        const auto   H      = LAYOUT.tileHeight;
+        const double X0     = LAYOUT.tiles[0].x;
 
-        expect(workspaceTapeIndexAt(LAYOUT, {20.0 + W * 0.5, 30.0 + H * 0.5}) == 0,
+        expect(workspaceTapeIndexAt(LAYOUT, {X0 + W * 0.5, 30.0 + H * 0.5}) == 0,
                "hit first tile center");
-        expect(workspaceTapeIndexAt(LAYOUT, {20.0 + W + 10.0 + W * 0.5, 30.0 + H * 0.5}) == 1,
+        expect(workspaceTapeIndexAt(LAYOUT, {X0 + W + 10.0 + W * 0.5, 30.0 + H * 0.5}) == 1,
                "hit second tile center");
-        expect(workspaceTapeIndexAt(LAYOUT, {20.0 + 2.0 * (W + 10.0) + 1.0, 30.0 + 1.0}) == 2,
+        expect(workspaceTapeIndexAt(LAYOUT, {X0 + 2.0 * (W + 10.0) + 1.0, 30.0 + 1.0}) == 2,
                "hit third tile interior");
 
-        expect(workspaceTapeIndexAt(LAYOUT, {20.0, 30.0}) == 0, "top-left tile edge is inclusive");
-        expect(workspaceTapeIndexAt(LAYOUT, {20.0 + W, 30.0 + H * 0.5}) == -1,
+        expect(workspaceTapeIndexAt(LAYOUT, {X0, 30.0}) == 0, "top-left tile edge is inclusive");
+        expect(workspaceTapeIndexAt(LAYOUT, {X0 + W, 30.0 + H * 0.5}) == -1,
                "right edge is exclusive and gap misses");
-        expect(workspaceTapeIndexAt(LAYOUT, {20.0 + W * 0.5, 30.0 + H}) == -1,
+        expect(workspaceTapeIndexAt(LAYOUT, {X0 + W * 0.5, 30.0 + H}) == -1,
                "bottom edge is exclusive");
-        expect(workspaceTapeIndexAt(LAYOUT, {19.9, 30.0}) == -1, "left of first tile misses");
+        expect(workspaceTapeIndexAt(LAYOUT, {X0 - 0.1, 30.0}) == -1, "left of first tile misses");
         expect(workspaceTapeIndexAt(LAYOUT, {5000.0, 40.0}) == -1, "outside tape misses");
 
         const auto SCROLLED = layoutWorkspaceTape(ITEMS, 250.0, 30.0, 2.0, options, 150.0);

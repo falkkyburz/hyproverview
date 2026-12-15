@@ -8,7 +8,9 @@
 - type-to-filter, keyboard navigation, focus and bring-to-current-workspace
 - dragging a window tile onto a workspace tape tile moves the window to that
   workspace at workspace granularity, independent of the target layout
-- clicking a workspace tile switches the monitor to that workspace
+- the workspace tape is horizontally centered when it fits the screen
+- clicking a workspace tile closes the overview and switches the monitor to that workspace
+- clicking a window tile closes the overview, switches to that window's workspace, and focuses the window
 
 Workspace tape tiles render each workspace's actual application windows scaled
 into the thumbnail (`tape_live_previews = 1`, default). Set

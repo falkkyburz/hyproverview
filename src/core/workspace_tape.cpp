@@ -54,7 +54,9 @@ namespace Hypro {
         layout.maxScroll = std::max(0.0, layout.contentWidth - VIEWPORT_W);
 
         const double SCROLL = clampWorkspaceTapeScroll(scrollOffset, layout);
-        double       x      = MARGIN - SCROLL;
+        double       x      = layout.contentWidth <= VIEWPORT_W ?
+            (VIEWPORT_W - layout.contentWidth) / 2.0 + MARGIN :
+            MARGIN - SCROLL;
         layout.tiles.reserve(COUNT);
         for (size_t i = 0; i < COUNT; ++i) {
             layout.tiles.push_back({x, top, layout.tileWidth, layout.tileHeight});
