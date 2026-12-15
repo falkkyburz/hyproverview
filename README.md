@@ -12,7 +12,10 @@
 Current rendering is deliberately low-GPU: workspace tape tiles are schematic
 flat rectangles derived from window geometry instead of nested live workspace
 scene renders, and the overview is event-driven once its open/close animation
-settles (it does not force a refresh every frame). Window tiles use the scaled
+settles (it does not force a refresh every frame). The overview background
+renders the monitor wallpaper/background layer surfaces (e.g. hyprpaper) instead
+of showing the workspace behind it; the configured `background` color is an
+optional translucent dim over that wallpaper. Window tiles use the scaled
 render hooks from `hyprwinview`. Higher-fidelity cached workspace thumbnails can
 be added later behind the same UI. The plugin is based on ideas and code from the
 abandoned Hyprland overview PR (#15898) and `hyprwinview`; see `licenses/`.

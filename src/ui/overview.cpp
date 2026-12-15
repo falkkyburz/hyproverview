@@ -1119,9 +1119,13 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
         tapeFrames.push_back({i, px, ACTIVE, HOVERED, DROP, workspaces[i].item.placeholder});
     }
 
-    Render::IHyprRenderer::addPassElement(ctx, makeUnique<CHyproPassElement>(false));
-
     const auto NOW = Time::steadyNow();
+
+    // Cover the live workspace with the monitor wallpaper/background layers so
+    // the overview never shows the workspace behind it through translucent parts.
+    render_monitor_background(ctx, MONITOR, NOW, nullptr);
+
+    Render::IHyprRenderer::addPassElement(ctx, makeUnique<CHyproPassElement>(false));
 
     // Low-GPU mode: workspace tape tiles are schematic previews (flat window
     // rectangles drawn in drawBackground), not nested live workspace renders.

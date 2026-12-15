@@ -262,6 +262,9 @@ normal navigation mode (not filter mode). Update command parsing to refer to
   (tap, drag-to-workspace, tape horizontal pan, cancel handling), and mixed
   input are supported. Key/live-pointer routing is event-driven; pointer drag
   and touch use separate tracking so combinations do not fight each other.
+- The overview background renders monitor wallpaper/background layers via
+  `render_monitor_background` before drawing the dim/tiles, so translucent
+  overview elements show wallpaper rather than the workspace behind.
 - Gesture-open settings: `gesture_open` (default 1), `gesture_open_fingers`
   (default 3), `gesture_open_distance` (default 60). The plugin consumes the
   matching 3-finger swipe even while closed to open the overview.

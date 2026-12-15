@@ -5,7 +5,7 @@
 #define HYPRO_SETTINGS(X)                                                                          \
     X(CIntValue, INTEGER, PGAP, "gap_size", "gap between window previews", 24)                     \
     X(CIntValue, INTEGER, PMARGIN, "margin", "margin around the window grid", 48)                  \
-    X(CColorValue, INTEGER, PBACKGROUND, "background", "overview background color", 0x99101014)    \
+    X(CColorValue, INTEGER, PBACKGROUND, "background", "overview background color", 0x66101014)    \
     X(CIntValue, INTEGER, PBACKGROUNDBLUR, "background_blur",                                      \
       "blur the background behind the overview", 0)                                                \
     X(CColorValue, INTEGER, PBORDER, "border_col", "window tile border color", 0x33FFFFFF)         \

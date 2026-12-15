@@ -20,6 +20,7 @@
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/render/WindowRenderPresentation.hpp>
+#include <hyprland/src/render/scene/SceneSelection.hpp>
 #include <hyprland/src/render/pass/PassElement.hpp>
 #include <hyprland/src/render/pass/RendererHintsPassElement.hpp>
 #include <hyprland/src/workspace/HLWorkspace.hpp>
@@ -55,6 +56,9 @@ namespace {
                                             PHLWINDOW pWindow);
     using should_render_window_t = bool (*)(void* thisptr, PHLWINDOW pWindow, PHLMONITOR pMonitor);
     using is_solitary_blocked_t  = uint32_t (*)(void* thisptr, bool full);
+    using render_monitor_background_t = void (*)(void* thisptr, CRenderContext& ctx,
+                                                 PHLMONITOR monitor, const Time::steady_tp& time,
+                                                 PHLWORKSPACE workspace, eSceneMode mode);
 
     CFunctionHook*         g_renderWorkspaceHook    = nullptr;
     CFunctionHook*         g_renderTextureHook      = nullptr;
@@ -399,6 +403,29 @@ void render_workspace_at_box(CRenderContext& ctx, PHLMONITOR monitor, PHLWORKSPA
         }
         monitor->m_activeWorkspace = previousActive;
     }
+}
+
+void render_monitor_background(CRenderContext& ctx, PHLMONITOR monitor, const Time::steady_tp& time,
+                               PHLWORKSPACE workspace) {
+    if (!monitor || !Render::renderer())
+        return;
+
+    static void* fn = nullptr;
+    if (!fn) {
+        const auto MATCHES = HyprlandAPI::findFunctionsByName(
+            PHANDLE,
+            "_ZN6Render13IHyprRenderer23renderMonitorBackgroundERNS_14CRenderContextEN9Hyprutils6"
+            "Memory14CSharedPointerIN7Monitor8CMonitorEEERKNSt6chrono10time_pointINS9_3_V212steady_"
+            "clockENS9_8durationIlSt5ratioILl1ELl1000000000EEEEEENS5_IN9Workspace12CHLWorkspaceEEE"
+            "NS_10eSceneModeE");
+        if (!MATCHES.empty())
+            fn = MATCHES[0].address;
+    }
+    if (!fn)
+        return;
+
+    ((render_monitor_background_t)fn)(Render::renderer().get(), ctx, monitor, time, workspace,
+                                      eSceneMode::MONITOR);
 }
 
 bool initializeRenderHooks() {
