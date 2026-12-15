@@ -1,0 +1,180 @@
+#pragma once
+
+#define WLR_USE_UNSTABLE
+
+#include <hyprland/src/desktop/DesktopTypes.hpp>
+#include <hyprland/src/event/EventBus.hpp>
+#include <xkbcommon/xkbcommon.h>
+
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "core/command.hpp"
+#include "core/drag_drop.hpp"
+#include "core/window_grid.hpp"
+#include "core/keys.hpp"
+#include "core/workspace_tape.hpp"
+#include "render/labels.hpp"
+
+namespace EventLoop {
+    class CEventLoopTimer;
+}
+
+namespace Render {
+    class CRenderContext;
+}
+
+class CCombinedOverview {
+  public:
+    explicit CCombinedOverview(const PHLMONITOR&             monitor,
+                               Hypro::SWindowOverviewOptions options = {});
+    ~CCombinedOverview();
+
+    void          render(Render::CRenderContext& ctx);
+    void          drawBackground(Render::CRenderContext& ctx);
+    void          drawForeground(Render::CRenderContext& ctx);
+    void          damage();
+    void          close(bool focusSelection = false, bool bringSelection = false,
+                        bool replaceInitialSelection = false);
+    void          selectHoveredWindow();
+    void          moveSelection(int dx, int dy);
+    void          moveWorkspaceSelection(int delta);
+    void          selectWorkspace(int index, bool switchWorkspace);
+    void          selectAt(const Vector2D& globalPos);
+    void          pointerPress(const Vector2D& globalPos, uint32_t button);
+    void          pointerRelease(const Vector2D& globalPos, uint32_t button);
+    void          pointerMove(const Vector2D& globalPos);
+    void          touchDown(const Vector2D& globalPos, int32_t touchID = 0);
+    void          touchMove(const Vector2D& globalPos, int32_t touchID = 0);
+    void          touchUp();
+    void          touchCancel();
+    bool          swipeBegin(uint32_t fingers);
+    bool          swipeUpdate(uint32_t fingers, Vector2D delta);
+    bool          swipeEnd(bool cancelled = false);
+    bool          handleAxis(double delta);
+    void          toggleFilterMode();
+    bool          isAnimating() const;
+    bool          backgroundBlurEnabled() const;
+    bool          occludesScene() const;
+    bool          isClosing() const;
+
+    PHLMONITORREF pMonitor;
+
+  private:
+    struct SWindowEntry {
+        PHLWINDOW   window;
+        std::string searchableText;
+    };
+
+    struct SWorkspaceEntry {
+        PHLWORKSPACE              workspace;
+        Hypro::SWorkspaceTapeItem item;
+        bool                      hasMatch = false;
+    };
+
+    struct SFrameTile {
+        PHLWINDOW window;
+        CBox      tilePx;
+        float     alpha    = 1.0F;
+        bool      selected = false;
+    };
+
+    struct STapeFrame {
+        size_t index = 0;
+        CBox   boxPx;
+        bool   active      = false;
+        bool   hovered     = false;
+        bool   dropTarget  = false;
+        bool   placeholder = false;
+    };
+
+    void                      collectWindows();
+    void                      collectWorkspaces();
+    void                      rebuildVisiblePreviews();
+    void                      updateTapeLayout();
+    void                      updateGridLayout();
+    void                      refreshFilterMatches();
+    int                       hoveredWindowIndex() const;
+    int                       hoveredWorkspaceIndex() const;
+    void                      focusWindow(const PHLWINDOW& window, bool bring, bool replaceInitial);
+    void                      runDefaultSelected();
+    bool                      handleKeyPress(const IKeyboard::SKeyEvent& event);
+    bool                      deleteFilterCharacter();
+    void                      startFilterDeleteRepeat();
+    void                      stopFilterDeleteRepeat();
+    void                      setFilterQuery(std::string query);
+    void                      finishClose();
+    double                    animationVisibleAmount() const;
+    bool                      animationComplete() const;
+    void                      applyDropTarget(const Hypro::SDropTarget& target);
+    PHLWORKSPACE              createWorkspaceAfterLastNumbered();
+
+    std::vector<SWindowEntry> allWindows;
+    std::vector<SWindowEntry> previews;
+    std::vector<SWorkspaceEntry>          workspaces;
+    std::vector<SFrameTile>               frameTiles;
+    std::vector<STapeFrame>               tapeFrames;
+    std::vector<std::string>              filterTokens;
+    std::optional<Hypro::SKeyBindings>    keyBindings;
+    uint64_t                              keyBindingsGeneration = 0;
+    Hypro::SWorkspaceTapeLayout           tapeLayout;
+    Hypro::SWindowGridLayout              gridLayout;
+    Hypro::CDragTracker                   drag;
+    Hypro::COverviewLabels                labels;
+    Hypro::SWindowOverviewOptions         options;
+    PHLWINDOW                             initialFocusedWindow;
+    PHLWORKSPACE                          initialFocusedWorkspace;
+    PHLWINDOW                             dragWindow;
+    Vector2D                              lastMousePosLocal;
+    Vector2D                              pointerPosLocal;
+    std::string                           filterQuery;
+    int                                   selectedIndex           = -1;
+    int                                   selectedWorkspaceIndex  = -1;
+    int                                   hoveredWorkspace        = -1;
+    int                                   dropWorkspace           = -1;
+    double                                tapeScroll              = 0.0;
+    bool                                  closing                 = false;
+    bool                                  filterMode              = false;
+    bool                                  filterDeleteHeld        = false;
+    bool                                  cursorOverrideSet       = false;
+    bool                                  windowsDirty            = true;
+    bool                                  workspacesDirty         = true;
+    bool                                  draggingWorkspaceSwitch = false;
+    uint32_t                              pressedButton           = 0;
+    bool                                  touchActive             = false;
+    bool                                  touchOnTape             = false;
+    bool                                  touchStartedOnGrid      = false;
+    bool                                  touchScrollingTape      = false;
+    int32_t                               activeTouchID           = -1;
+    double                                touchStartScroll        = 0.0;
+    Vector2D                              touchStartLocal;
+    bool                                  swipeActive  = false;
+    uint32_t                              swipeFingers = 0;
+    Vector2D                              swipeAccum;
+    std::chrono::steady_clock::time_point animationStartedAt;
+    SP<EventLoop::CEventLoopTimer>        filterDeleteRepeatTimer;
+    CHyprSignalListener                   mouseMoveHook;
+    CHyprSignalListener                   touchMoveHook;
+    CHyprSignalListener                   touchDownHook;
+    CHyprSignalListener                   touchUpHook;
+    CHyprSignalListener                   touchCancelHook;
+    std::vector<CHyprSignalListener>      windowChangeHooks;
+
+    friend void handleOverviewKey(const IKeyboard::SKeyEvent& event, Event::SCallbackInfo& info);
+    friend void handleOverviewButton(const IPointer::SButtonEvent& event,
+                                     Event::SCallbackInfo&         info);
+    friend bool handleOverviewAxis(const IPointer::SAxisEvent& event, Event::SCallbackInfo& info);
+};
+
+inline std::unique_ptr<CCombinedOverview> g_pOverview;
+
+bool                                      overviewActive();
+void                                      closeOverviewImmediately();
+void handleOverviewKey(const IKeyboard::SKeyEvent& event, Event::SCallbackInfo& info);
+void handleOverviewButton(const IPointer::SButtonEvent& event, Event::SCallbackInfo& info);
+bool handleOverviewAxis(const IPointer::SAxisEvent& event, Event::SCallbackInfo& info);
+void resetOverviewInput();

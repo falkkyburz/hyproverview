@@ -243,3 +243,33 @@ Adapt `~/dev/hyprwinview/src/overview/keys.*` and
 matching `EKeyAction::WORKSPACE_LEFT` / `WORKSPACE_RIGHT` actions, classified in
 normal navigation mode (not filter mode). Update command parsing to refer to
 `hyproverview:overview` in comments and keep existing actions/options.
+
+
+## Current implementation status
+
+- Core modules, tests, plugin lifecycle, settings, dispatcher, Lua API,
+  render hooks, combined overview controller, and input routing compile against
+  the installed Hyprland f076bd91 headers.
+- **Low-GPU mode is active for now:** workspace tape tiles render schematic flat
+  window rectangles in `drawBackground` instead of calling
+  `render_workspace_at_box` for every workspace; the overview only schedules
+  frames while opening/closing or in response to events, rather than damaging
+  every frame after settling. `render_workspace_at_box` remains available for a
+  future cached/high-fidelity thumbnail mode.
+- **Input accessibility:** keyboard (grid navigation, tape navigation,
+  filtering, focus/bring/close), touchpad (3-finger up opens overview, scroll
+  pans tape, horizontal swipe moves tape selection, tap/drag), touchscreen
+  (tap, drag-to-workspace, tape horizontal pan, cancel handling), and mixed
+  input are supported. Key/live-pointer routing is event-driven; pointer drag
+  and touch use separate tracking so combinations do not fight each other.
+- Gesture-open settings: `gesture_open` (default 1), `gesture_open_fingers`
+  (default 3), `gesture_open_distance` (default 60). The plugin consumes the
+  matching 3-finger swipe even while closed to open the overview.
+
+## Future fidelity steps (later, opt-in)
+
+1. Cache workspace thumbnails in offscreen framebuffers and invalidate only on
+   damage/window/workspace changes instead of nested renders per frame.
+2. Add a setting to choose schematic vs cached workspace thumbnails.
+3. Revisit PR workspace transition integration and richer animations only after
+   the low-GPU baseline is validated.

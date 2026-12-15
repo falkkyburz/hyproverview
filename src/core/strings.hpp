@@ -7,16 +7,15 @@
 
 namespace Hypro {
     inline std::string trim(std::string_view text) {
-        auto notSpace = [](unsigned char c) { return !std::isspace(c); };
-        const auto BEGIN = std::ranges::find_if(text, notSpace);
-        const auto END = std::ranges::find_if(text.rbegin(), text.rend(), notSpace).base();
+        auto       notSpace = [](unsigned char c) { return !std::isspace(c); };
+        const auto BEGIN    = std::ranges::find_if(text, notSpace);
+        const auto END      = std::ranges::find_if(text.rbegin(), text.rend(), notSpace).base();
         return std::string(BEGIN, BEGIN < END ? END : BEGIN);
     }
 
     inline std::string lowercase(std::string text) {
-        std::ranges::transform(text, text.begin(), [](unsigned char c) {
-            return static_cast<char>(std::tolower(c));
-        });
+        std::ranges::transform(text, text.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         return text;
     }
 

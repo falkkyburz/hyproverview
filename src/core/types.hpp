@@ -33,7 +33,7 @@ namespace Hypro {
         }
 
         SBox scaledAroundCenter(double scale) const {
-            const auto C = middle();
+            const auto C  = middle();
             const auto NW = w * scale;
             const auto NH = h * scale;
             return {C.x - NW / 2.0, C.y - NH / 2.0, NW, NH};

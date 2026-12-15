@@ -1,0 +1,13 @@
+[repository]
+name = "hyproverview"
+authors = ["Hyproverview contributors"]
+commit_pins = []
+
+[hyproverview]
+description = "Workspace tape and window overview for Hyprland"
+authors = ["Hyproverview contributors"]
+output = "build/libhyproverview.so"
+build = [
+    "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release",
+    "cmake --build build --target hyproverview",
+]

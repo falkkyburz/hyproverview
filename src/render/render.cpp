@@ -1,0 +1,535 @@
+#include "render.hpp"
+
+#include <cmath>
+#include <optional>
+#include <utility>
+
+#include <hyprland/src/Compositor.hpp>
+#include <hyprland/src/animation/WorkspaceAnimationController.hpp>
+#include <hyprland/src/config/ConfigValue.hpp>
+#include <hyprland/src/debug/log/Logger.hpp>
+#include <hyprland/src/desktop/DesktopTypes.hpp>
+#include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
+#include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
+#include <hyprland/src/helpers/math/Math.hpp>
+#include <hyprland/src/helpers/time/Time.hpp>
+#include <hyprland/src/output/Monitor.hpp>
+#include <hyprland/src/plugins/HookSystem.hpp>
+#include <hyprland/src/render/Context.hpp>
+#include <hyprland/src/render/OpenGL.hpp>
+#include <hyprland/src/render/Renderer.hpp>
+#include <hyprland/src/render/WindowRenderPresentation.hpp>
+#include <hyprland/src/render/pass/PassElement.hpp>
+#include <hyprland/src/render/pass/RendererHintsPassElement.hpp>
+#include <hyprland/src/workspace/HLWorkspace.hpp>
+#include <hyprutils/math/Box.hpp>
+#include <hyprutils/math/Vector2D.hpp>
+
+#include "../globals.hpp"
+
+using namespace Render;
+
+namespace {
+    constexpr const char* RENDER_CONTEXT_PASS_NAME = "HyproRenderContextPassElement";
+
+    using render_workspace_t = void (*)(void* thisptr, CRenderContext& ctx, PHLMONITOR pMonitor,
+                                        PHLWORKSPACE pWorkspace, const Time::steady_tp& now,
+                                        const CBox& geometry);
+    using render_window_t    = void (*)(void* thisptr, CRenderContext& ctx, PHLWINDOW pWindow,
+                                        PHLMONITOR                       pMonitor,
+                                        const SWindowRenderPresentation& presentation,
+                                        const Time::steady_tp& time, bool decorate,
+                                        eRenderPassMode mode, bool ignorePosition, bool standalone);
+    using render_texture_t = void (*)(void* thisptr, CRenderContext& ctx, SP<Render::ITexture> tex,
+                                      const CBox&                                     box,
+                                      Render::GL::CHyprOpenGLImpl::STextureRenderData data);
+    using render_border_t  = void (*)(void* thisptr, CRenderContext& ctx, const CBox& box,
+                                      const Config::CGradientValueData&              grad,
+                                      Render::GL::CHyprOpenGLImpl::SBorderRenderData data);
+    using render_border2_t = void (*)(void* thisptr, CRenderContext& ctx, const CBox& box,
+                                      const Config::CGradientValueData& grad1,
+                                      const Config::CGradientValueData& grad2, float lerp,
+                                      Render::GL::CHyprOpenGLImpl::SBorderRenderData data);
+    using blur_optimizations_t   = bool (*)(void* thisptr, CRenderContext& ctx, PHLLS pLayer,
+                                            PHLWINDOW pWindow);
+    using should_render_window_t = bool (*)(void* thisptr, PHLWINDOW pWindow, PHLMONITOR pMonitor);
+    using is_solitary_blocked_t  = uint32_t (*)(void* thisptr, bool full);
+
+    CFunctionHook*         g_renderWorkspaceHook    = nullptr;
+    CFunctionHook*         g_renderTextureHook      = nullptr;
+    CFunctionHook*         g_renderBorderHook       = nullptr;
+    CFunctionHook*         g_renderBorder2Hook      = nullptr;
+    CFunctionHook*         g_blurOptimizationsHook  = nullptr;
+    CFunctionHook*         g_shouldRenderWindowHook = nullptr;
+    CFunctionHook*         g_isSolitaryBlockedHook  = nullptr;
+    void*                  g_renderWindow           = nullptr;
+    bool                   g_hooksInitialized       = false;
+
+    PHLMONITORREF          g_overviewMonitor;
+    OverviewRenderCallback g_overviewRenderCallback;
+    PHLWORKSPACE           g_workspaceRenderFilter;
+
+    // Set by the context marker pass element around scaled overview content.
+    bool                g_overviewScaledRender = false;
+    std::optional<CBox> g_overviewScaledClip;
+    float               g_overviewScaledAlpha = 1.F;
+
+    class CHyproRenderContextPassElement : public IPassElement {
+      public:
+        CHyproRenderContextPassElement(bool active, std::optional<CBox> clip, float alpha) :
+            m_active(active), m_clip(std::move(clip)), m_alpha(alpha) {}
+
+        std::vector<UP<IPassElement>> draw(CRenderContext&) override {
+            g_overviewScaledRender = m_active;
+            g_overviewScaledClip   = m_active ? m_clip : std::nullopt;
+            g_overviewScaledAlpha  = m_active ? m_alpha : 1.F;
+            return {};
+        }
+
+        bool needsLiveBlur(CRenderContext&) override {
+            return false;
+        }
+
+        bool needsPrecomputeBlur(CRenderContext&) override {
+            return false;
+        }
+
+        bool undiscardable(CRenderContext&) override {
+            return true;
+        }
+
+        bool disableSimplification(CRenderContext&) override {
+            return true;
+        }
+
+        const char* passName() override {
+            return RENDER_CONTEXT_PASS_NAME;
+        }
+
+        ePassElementType type() override {
+            return EK_CUSTOM;
+        }
+
+      private:
+        bool                m_active = false;
+        std::optional<CBox> m_clip;
+        float               m_alpha = 1.F;
+    };
+
+    void addOverviewRenderContext(CRenderContext& ctx, bool active,
+                                  std::optional<CBox> clip = std::nullopt, float alpha = 1.F) {
+        IHyprRenderer::addPassElement(
+            ctx, makeUnique<CHyproRenderContextPassElement>(active, std::move(clip), alpha));
+    }
+
+    bool renderModifScaled(CRenderContext& ctx) {
+        auto& renderModif = ctx.m_data.renderModif;
+        return renderModif.enabled && !renderModif.modifs.empty();
+    }
+
+    // True only between the explicit context markers emitted around our scaled window or
+    // workspace pass elements. Native renderModif paths remain on Hyprland's normal path.
+    bool overviewScaledRenderActive(CRenderContext& ctx) {
+        return g_overviewScaledRender && renderModifScaled(ctx);
+    }
+
+    // Hyprland applies the active renderModif to a texture quad, but not to the regions it
+    // derives the per-surface scissor from. Drop the clip regions and scissor to the whole
+    // monitor so scaled surfaces are never clipped at tile edges.
+    void hookRenderTexture(void* thisptr, CRenderContext& ctx, SP<Render::ITexture> tex,
+                           const CBox& box, Render::GL::CHyprOpenGLImpl::STextureRenderData data) {
+        auto& renderData  = ctx.m_data;
+        auto& renderModif = renderData.renderModif;
+
+        if (!overviewScaledRenderActive(ctx) || renderData.pMonitor == nullptr) {
+            ((render_texture_t)g_renderTextureHook->m_original)(thisptr, ctx, tex, box, data);
+            return;
+        }
+
+        CRegion fullDamage;
+        fullDamage      = CBox{0, 0, renderData.pMonitor->m_transformedSize.x,
+                               renderData.pMonitor->m_transformedSize.y};
+        data.damage     = &fullDamage;
+        data.clipRegion = {};
+        data.a *= g_overviewScaledAlpha;
+        const CBox savedClipBox = renderData.clipBox;
+        renderData.clipBox      = g_overviewScaledClip.value_or(CBox{});
+
+        if (data.blur) {
+            // The blur backdrop derives both its quad position and its sample UVs from
+            // `box`, but Hyprland only applies the renderModif to the quad. Pre-bake the
+            // transform into the box and disable the renderModif while calling through.
+            CBox tbox = box;
+            renderModif.applyToBox(tbox);
+            const auto savedModif = renderModif;
+            renderModif.enabled   = false;
+            ((render_texture_t)g_renderTextureHook->m_original)(thisptr, ctx, tex, tbox, data);
+            renderModif = savedModif;
+        } else {
+            ((render_texture_t)g_renderTextureHook->m_original)(thisptr, ctx, tex, box, data);
+        }
+
+        renderData.clipBox = savedClipBox;
+    }
+
+    template <typename Fn>
+    void renderBorderScaled(CRenderContext& ctx, CBox& box,
+                            Render::GL::CHyprOpenGLImpl::SBorderRenderData& data,
+                            Fn&&                                            callOriginal) {
+        auto& renderModif = ctx.m_data.renderModif;
+        if (!overviewScaledRenderActive(ctx)) {
+            callOriginal();
+            return;
+        }
+        renderModif.applyToBox(box);
+        data.borderSize       = std::round(data.borderSize * renderModif.combinedScale());
+        const auto savedModif = renderModif;
+        renderModif.enabled   = false;
+        callOriginal();
+        renderModif = savedModif;
+    }
+
+    void hookRenderBorder(void* thisptr, CRenderContext& ctx, const CBox& box,
+                          const Config::CGradientValueData&              grad,
+                          Render::GL::CHyprOpenGLImpl::SBorderRenderData data) {
+        CBox tbox = box;
+        renderBorderScaled(ctx, tbox, data, [&] {
+            ((render_border_t)g_renderBorderHook->m_original)(thisptr, ctx, tbox, grad, data);
+        });
+    }
+
+    void hookRenderBorder2(void* thisptr, CRenderContext& ctx, const CBox& box,
+                           const Config::CGradientValueData& grad1,
+                           const Config::CGradientValueData& grad2, float lerp,
+                           Render::GL::CHyprOpenGLImpl::SBorderRenderData data) {
+        CBox tbox = box;
+        renderBorderScaled(ctx, tbox, data, [&] {
+            ((render_border2_t)g_renderBorder2Hook->m_original)(thisptr, ctx, tbox, grad1, grad2,
+                                                                lerp, data);
+        });
+    }
+
+    // The optimized blur path samples the precomputed monitor blur framebuffer, which holds
+    // the pre-overview desktop and is sampled at the wrong place once tiles are scaled.
+    bool hookBlurOptimizations(void* thisptr, CRenderContext& ctx, PHLLS pLayer,
+                               PHLWINDOW pWindow) {
+        if (overviewScaledRenderActive(ctx))
+            return false;
+        return ((blur_optimizations_t)g_blurOptimizationsHook->m_original)(thisptr, ctx, pLayer,
+                                                                           pWindow);
+    }
+
+    void hookRenderWorkspace(void* thisptr, CRenderContext& ctx, PHLMONITOR monitor,
+                             PHLWORKSPACE workspace, const Time::steady_tp& now,
+                             const CBox& geometry) {
+        if (overviewActiveForMonitor(monitor) && g_overviewRenderCallback) {
+            g_overviewRenderCallback(ctx, monitor, workspace, now, geometry);
+            return;
+        }
+        ((render_workspace_t)g_renderWorkspaceHook->m_original)(thisptr, ctx, monitor, workspace,
+                                                                now, geometry);
+    }
+
+    bool hookShouldRenderWindow(void* thisptr, PHLWINDOW window, PHLMONITOR monitor) {
+        const bool ORIGINAL = ((should_render_window_t)g_shouldRenderWindowHook->m_original)(
+            thisptr, window, monitor);
+        if (!overviewActiveForMonitor(monitor) || !window)
+            return ORIGINAL;
+
+        if (g_workspaceRenderFilter != nullptr) {
+            const bool PINNED = sc<bool>(window->m_state & Desktop::View::WINDOW_STATE_PINNED);
+            if (!PINNED && window->m_workspace != g_workspaceRenderFilter)
+                return false;
+        }
+
+        return ORIGINAL;
+    }
+
+    // A solitary client enables direct scanout and skips renderWorkspace, so never report
+    // the overview monitor as solitary-blocked while it is active.
+    uint32_t hookIsSolitaryBlocked(void* thisptr, bool full) {
+        const auto*      monitorObj = static_cast<Monitor::CMonitor*>(thisptr);
+        const PHLMONITOR monitor    = monitorObj ? monitorObj->m_self.lock() : nullptr;
+        if (monitor != nullptr && overviewActiveForMonitor(monitor))
+            return Monitor::CMonitor::SC_UNKNOWN;
+        return ((is_solitary_blocked_t)g_isSolitaryBlockedHook->m_original)(thisptr, full);
+    }
+
+    void releaseHook(CFunctionHook*& hook) {
+        if (!hook)
+            return;
+        hook->unhook();
+        HyprlandAPI::removeFunctionHook(PHANDLE, hook);
+        hook = nullptr;
+    }
+
+    void releaseHooks() {
+        releaseHook(g_renderWorkspaceHook);
+        releaseHook(g_renderTextureHook);
+        releaseHook(g_renderBorderHook);
+        releaseHook(g_renderBorder2Hook);
+        releaseHook(g_blurOptimizationsHook);
+        releaseHook(g_shouldRenderWindowHook);
+        releaseHook(g_isSolitaryBlockedHook);
+        g_renderWindow         = nullptr;
+        g_hooksInitialized     = false;
+        g_overviewScaledRender = false;
+        g_overviewScaledClip.reset();
+        g_overviewScaledAlpha   = 1.F;
+        g_workspaceRenderFilter = nullptr;
+    }
+
+    bool hookSymbol(const char* label, const char* signature, void* destination,
+                    CFunctionHook*& hook) {
+        const auto MATCHES = HyprlandAPI::findFunctionsByName(PHANDLE, signature);
+        if (MATCHES.empty()) {
+            LOG(Log::ERR, "[hyproverview] required render symbol not found: {}", label);
+            return false;
+        }
+
+        hook = HyprlandAPI::createFunctionHook(PHANDLE, MATCHES[0].address, destination);
+        if (!hook) {
+            LOG(Log::ERR, "[hyproverview] failed to create render hook: {}", label);
+            return false;
+        }
+
+        if (!hook->hook()) {
+            LOG(Log::ERR, "[hyproverview] failed to enable render hook: {}", label);
+            releaseHook(hook);
+            return false;
+        }
+
+        LOG(Log::DEBUG, "[hyproverview] installed render hook {} ({})", label,
+            MATCHES[0].signature);
+        return true;
+    }
+}
+
+void render_window_at_box(CRenderContext& ctx, PHLWINDOW window, PHLMONITOR monitor,
+                          const Time::steady_tp& time, CBox box, float alpha) {
+    if (!window || !window->mapped() || !monitor || box.empty() || !g_renderWindow)
+        return;
+
+    auto& renderer = Render::renderer();
+    if (!renderer)
+        return;
+
+    const auto WINDOW_SIZE = window->sizeAnimation()->value();
+    if (WINDOW_SIZE.x <= 0 || WINDOW_SIZE.y <= 0)
+        return;
+
+    // Active transformers route the window through a separate pass at its real position,
+    // ignoring ignorePosition and the scale/translate below. Drop them for previews.
+    if (window->effects().hasActiveTransformers())
+        window->effects().reset();
+
+    box.x -= monitor->m_position.x;
+    box.y -= monitor->m_position.y;
+
+    const auto     PRESENTATION = window->presentation().renderPresentation();
+    const float    SCALE        = box.w / WINDOW_SIZE.x;
+    const Vector2D TRANSFORM = (box.pos() / SCALE - PRESENTATION.floatingOffset) * monitor->m_scale;
+
+    const CBox     CLIP = CBox{box.pos(), box.size()}.scale(monitor->m_scale).round();
+    addOverviewRenderContext(ctx, true, CLIP, alpha);
+
+    SRenderModifData data{};
+    data.modifs.push_back({SRenderModifData::eRenderModifType::RMOD_TYPE_TRANSLATE, TRANSFORM});
+    data.modifs.push_back({SRenderModifData::eRenderModifType::RMOD_TYPE_SCALE, SCALE});
+    IHyprRenderer::addPassElement(
+        ctx, makeUnique<CRendererHintsPassElement>(CRendererHintsPassElement::SData{data}));
+
+    ((render_window_t)g_renderWindow)(renderer.get(), ctx, window, monitor, PRESENTATION, time,
+                                      true, RENDER_PASS_MAIN, true, true);
+
+    IHyprRenderer::addPassElement(ctx,
+                                  makeUnique<CRendererHintsPassElement>(
+                                      CRendererHintsPassElement::SData{SRenderModifData{}}));
+    addOverviewRenderContext(ctx, false);
+}
+
+void render_workspace_at_box(CRenderContext& ctx, PHLMONITOR monitor, PHLWORKSPACE workspace,
+                             const Time::steady_tp& time, CBox box) {
+    if (!monitor || box.empty() || !g_renderWorkspaceHook || !g_renderWorkspaceHook->m_original ||
+        !Render::renderer())
+        return;
+
+    // A stale slot can name a workspace another monitor now owns; swapping it in here
+    // would rewrite that monitor's live workspace state.
+    if (workspace != nullptr && workspace->m_monitor != monitor)
+        workspace = nullptr;
+
+    if (monitor->m_transformedSize.x <= 0)
+        return;
+
+    // renderWorkspace derives scale = box.w / transformedSize and translate = box.pos,
+    // applying translate before scale, so pre-divide the position by the scale.
+    const float WS_SCALE = box.w / monitor->m_transformedSize.x;
+    if (WS_SCALE <= 0.F)
+        return;
+    CBox               renderBox = {box.pos() / WS_SCALE, box.size()};
+
+    const PHLWORKSPACE previousActive = monitor->m_activeWorkspace;
+    const PHLWORKSPACE previousFilter = g_workspaceRenderFilter;
+    bool               madeVisible    = false;
+
+    if (workspace != nullptr) {
+        monitor->m_activeWorkspace = workspace;
+        g_workspaceRenderFilter    = workspace;
+        if (!workspace->visible()) {
+            Animation::Workspace::startAnimation(workspace, Animation::Workspace::ANIMATION_TYPE_IN,
+                                                 false, true);
+            workspace->setVisible(true);
+            madeVisible = true;
+        }
+    }
+
+    addOverviewRenderContext(ctx, true);
+    ((render_workspace_t)g_renderWorkspaceHook->m_original)(Render::renderer().get(), ctx, monitor,
+                                                            workspace, time, renderBox);
+    addOverviewRenderContext(ctx, false);
+
+    g_workspaceRenderFilter = previousFilter;
+    if (workspace != nullptr) {
+        if (madeVisible) {
+            Animation::Workspace::startAnimation(
+                workspace, Animation::Workspace::ANIMATION_TYPE_OUT, false, true);
+            workspace->setVisible(false);
+        }
+        monitor->m_activeWorkspace = previousActive;
+    }
+}
+
+bool initializeRenderHooks() {
+    if (g_hooksInitialized)
+        return true;
+
+    releaseHooks();
+
+    const auto RENDER_WINDOW_MATCHES = HyprlandAPI::findFunctionsByName(
+        PHANDLE,
+        "_ZN6Render13IHyprRenderer12renderWindowERNS_14CRenderContextEN9Hyprutils6Memory14CSharedPo"
+        "interIN7Desktop4View7CWindowEEENS5_IN7Monitor8CMonitorEEERKNS_25SWindowRenderPresentationE"
+        "RKNSt6chrono10time_pointINSG_3_V212steady_clockENSG_8durationIlSt5ratioILl1ELl1000000000EE"
+        "EEEEbNS_15eRenderPassModeEbb");
+    if (RENDER_WINDOW_MATCHES.empty()) {
+        LOG(Log::ERR, "[hyproverview] required render symbol not found: renderWindow");
+        return false;
+    }
+    g_renderWindow = RENDER_WINDOW_MATCHES[0].address;
+
+    // renderWorkspace is overloaded; hook the monitor/geometry variant.
+    const bool OK_WS = hookSymbol(
+        "renderWorkspace",
+        "_ZN6Render13IHyprRenderer15renderWorkspaceERNS_14CRenderContextEN9Hyprutils6Memory14CSha"
+        "redPointerIN7Monitor8CMonitorEEENS5_IN9Workspace12CHLWorkspaceEEERKNSt6chrono10time_poin"
+        "tINSC_3_V212steady_clockENSC_8durationIlSt5ratioILl1ELl1000000000EEEEEERKNS3_4Math4CBoxE",
+        (void*)&hookRenderWorkspace, g_renderWorkspaceHook);
+    if (!OK_WS) {
+        releaseHooks();
+        return false;
+    }
+
+    // Specific renderTexture overload taking STextureRenderData.
+    if (!hookSymbol("renderTexture",
+                    "_ZN6Render2GL15CHyprOpenGLImpl13renderTextureERNS_"
+                    "14CRenderContextEN9Hyprutils6Memory14CS"
+                    "haredPointerINS_8ITextureEEERKNS4_4Math4CBoxENS1_18STextureRenderDataE",
+                    (void*)&hookRenderTexture, g_renderTextureHook)) {
+        releaseHooks();
+        return false;
+    }
+
+    if (!hookSymbol("renderBorder",
+                    "_ZN6Render2GL15CHyprOpenGLImpl12renderBorderERNS_"
+                    "14CRenderContextERKN9Hyprutils4Math4CBox"
+                    "ERKN6Config18CGradientValueDataENS1_17SBorderRenderDataE",
+                    (void*)&hookRenderBorder, g_renderBorderHook)) {
+        releaseHooks();
+        return false;
+    }
+
+    if (!hookSymbol("renderBorder (lerp)",
+                    "_ZN6Render2GL15CHyprOpenGLImpl12renderBorderERNS_"
+                    "14CRenderContextERKN9Hyprutils4Math4CBox"
+                    "ERKN6Config18CGradientValueDataESC_fNS1_17SBorderRenderDataE",
+                    (void*)&hookRenderBorder2, g_renderBorder2Hook)) {
+        releaseHooks();
+        return false;
+    }
+
+    if (!hookSymbol("shouldUseNewBlurOptimizations",
+                    "_ZN6Render13IHyprRenderer29shouldUseNewBlurOptimizationsERNS_"
+                    "14CRenderContextEN9Hyprutils"
+                    "6Memory14CSharedPointerIN7Desktop4View13CLayerSurfaceEEENS5_INS7_7CWindowEEE",
+                    (void*)&hookBlurOptimizations, g_blurOptimizationsHook)) {
+        releaseHooks();
+        return false;
+    }
+
+    if (!hookSymbol("shouldRenderWindow",
+                    "_ZN6Render13IHyprRenderer18shouldRenderWindowEN9Hyprutils6Memory14CSharedPoint"
+                    "erIN7Desktop"
+                    "4View7CWindowEEENS3_IN7Monitor8CMonitorEEE",
+                    (void*)&hookShouldRenderWindow, g_shouldRenderWindowHook)) {
+        releaseHooks();
+        return false;
+    }
+
+    const auto SOLITARY_MATCHES = HyprlandAPI::findFunctionsByName(PHANDLE, "isSolitaryBlocked");
+    if (SOLITARY_MATCHES.empty()) {
+        LOG(Log::ERR, "[hyproverview] required render symbol not found: isSolitaryBlocked");
+        releaseHooks();
+        return false;
+    }
+    if (!hookSymbol("isSolitaryBlocked", "isSolitaryBlocked", (void*)&hookIsSolitaryBlocked,
+                    g_isSolitaryBlockedHook)) {
+        releaseHooks();
+        return false;
+    }
+
+    g_hooksInitialized     = true;
+    g_overviewScaledRender = false;
+    g_overviewScaledClip.reset();
+    g_overviewScaledAlpha   = 1.F;
+    g_workspaceRenderFilter = nullptr;
+    return true;
+}
+
+void shutdownRenderHooks() {
+    releaseHooks();
+    removeRenderPasses();
+    g_overviewMonitor.reset();
+    g_overviewRenderCallback = {};
+}
+
+void setOverviewMonitor(PHLMONITOR monitor) {
+    g_overviewMonitor = monitor;
+}
+
+PHLMONITOR getOverviewMonitor() {
+    return g_overviewMonitor.lock();
+}
+
+bool overviewActiveForMonitor(PHLMONITOR monitor) {
+    if (!monitor)
+        return false;
+    const auto ACTIVE = g_overviewMonitor.lock();
+    return ACTIVE != nullptr && ACTIVE == monitor;
+}
+
+void setOverviewRenderCallback(OverviewRenderCallback callback) {
+    g_overviewRenderCallback = std::move(callback);
+}
+
+void removeRenderPasses() {
+    auto& renderer = Render::renderer();
+    if (!renderer)
+        return;
+
+    auto& pass = renderer->context().m_pass;
+    pass.removeAllOfType(RENDER_CONTEXT_PASS_NAME);
+    pass.removeAllOfType("CHyproPassElement");
+    pass.removeAllOfType("HyproPassElement");
+}

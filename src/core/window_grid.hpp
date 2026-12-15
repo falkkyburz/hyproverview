@@ -1,0 +1,32 @@
+#pragma once
+
+#include "types.hpp"
+
+#include <cstddef>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace Hypro {
+    struct SWindowGridOptions {
+        double margin = 0.0;
+        double gap    = 0.0;
+    };
+
+    struct SWindowGridLayout {
+        int               cols = 1;
+        int               rows = 1;
+        std::vector<SBox> tiles;
+    };
+
+    SWindowGridLayout   layoutWindowGrid(const std::vector<SSize>& windowSizes, SBox area,
+                                         const SWindowGridOptions& options = {});
+    std::pair<int, int> windowGridVisualCell(int index, int cols);
+    int                 windowGridIndexForVisualCell(int row, int col, int cols, int count);
+    int windowGridMoveSelection(int selectedIndex, int cols, int count, int dx, int dy);
+    int windowGridIndexAt(const SWindowGridLayout& layout, SPoint point);
+
+    std::vector<std::string> queryTokens(const std::string& query);
+    bool matchesQuery(const std::string& searchableLower, const std::vector<std::string>& tokens);
+    std::vector<std::size_t> stableGroupOrder(const std::vector<std::string>& keys);
+}

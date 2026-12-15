@@ -14,10 +14,15 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 file(GLOB_RECURSE SRC CONFIGURE_DEPENDS "src/*.cpp")
 list(FILTER SRC EXCLUDE REGEX "/src/core/")
 
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(xkbcommon REQUIRED IMPORTED_TARGET xkbcommon)
+
 file(GLOB CORE_SRC CONFIGURE_DEPENDS "src/core/*.cpp")
 add_library(hyproverview_core STATIC ${CORE_SRC})
+set_target_properties(hyproverview_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(hyproverview_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(hyproverview_core PRIVATE -Wall -Wextra)
+target_link_libraries(hyproverview_core PUBLIC PkgConfig::xkbcommon)
 
 add_library(hyproverview SHARED ${SRC})
 target_compile_definitions(hyproverview PRIVATE HYPROVERVIEW_VERSION="${HYPROVERVIEW_VERSION}")
@@ -25,7 +30,6 @@ target_compile_options(hyproverview PRIVATE -Wall -Wextra -Wno-missing-field-ini
 target_link_libraries(hyproverview PRIVATE hyproverview_core)
 
 find_package(Threads REQUIRED)
-find_package(PkgConfig REQUIRED)
 pkg_check_modules(deps REQUIRED IMPORTED_TARGET
     hyprland
     cairo

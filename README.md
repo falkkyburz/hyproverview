@@ -1,0 +1,143 @@
+# hyproverview
+
+`hyproverview` is an experimental Hyprland plugin providing a combined overview:
+
+- a horizontal workspace tape along the top with low-GPU schematic workspace previews
+- a `hyprwinview`-style grid of all windows below it (live window textures rendered on demand)
+- type-to-filter, keyboard navigation, focus and bring-to-current-workspace
+- dragging a window tile onto a workspace tape tile moves the window to that
+  workspace at workspace granularity, independent of the target layout
+- clicking a workspace tile switches the monitor to that workspace
+
+Current rendering is deliberately low-GPU: workspace tape tiles are schematic
+flat rectangles derived from window geometry instead of nested live workspace
+scene renders, and the overview is event-driven once its open/close animation
+settles (it does not force a refresh every frame). Window tiles use the scaled
+render hooks from `hyprwinview`. Higher-fidelity cached workspace thumbnails can
+be added later behind the same UI. The plugin is based on ideas and code from the
+abandoned Hyprland overview PR (#15898) and `hyprwinview`; see `licenses/`.
+
+## Build
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j2
+```
+
+Load with:
+
+```lua
+hl.exec_once("hyprctl plugin load /absolute/path/to/libhyproverview.so")
+```
+
+Hyprland 0.57 removed plugin string dispatchers, so use the Lua API.
+
+## Lua API
+
+```lua
+hl.bind("SUPER + Tab", function() hl.plugin.hyproverview.overview("toggle") end)
+hl.bind("SUPER + SHIFT + Tab", function() hl.plugin.hyproverview.overview("toggle other-workspaces") end)
+hl.bind("SUPER + Return", function() hl.plugin.hyproverview.overview("select") end)
+hl.bind("SUPER + SHIFT + Return", function() hl.plugin.hyproverview.overview("bring") end)
+```
+
+`hl.plugin.hyproverview.overview(...)` accepts the same action/option strings as
+the dispatcher (`toggle`, `open`, `close`, `select`, `bring`, `bring-replace`,
+`toggle-filter`, `other-workspaces`, `filter`, `default-action=bring`, etc.) or
+a table with `action`, `default_action`, `exclude_current_workspace`, and
+`filter_mode` fields.
+
+`hl.plugin.hyproverview.navigate(direction)` accepts `left`, `right`, `up`,
+`down`, `workspace_left`, `workspace_right`, `accept`, or `close`.
+
+`hl.plugin.hyproverview.configure({ keys = { ... } })` overrides key bindings.
+
+## Input
+
+Every input mode works on its own and in combination:
+
+### Keyboard only
+
+- Open/close via a Lua binding, e.g. `hl.plugin.hyproverview.overview("toggle")`.
+- Arrow keys / WASD move the window grid selection.
+- `Ctrl+h` / `Ctrl+l` move the workspace tape selection and switch the monitor
+  to that workspace; pressing it on the `+` placeholder creates a workspace.
+- `Return`/`space`/`g`/`f` focus the selected window; `b` brings it to the
+  current workspace; `Shift+b` replaces the initial window.
+- `/` enters/leaves filter mode; type to filter windows; `Backspace` edits,
+  `Esc` clears/leaves filter mode, `Ctrl+g` closes the overview.
+- Arrow keys / WASD while filtering move the filtered grid selection.
+- `Esc` or `q` closes the overview.
+
+### Touchpad only
+
+- **Three-finger swipe up opens the overview** (configurable via
+  `gesture_open`, `gesture_open_fingers`, `gesture_open_distance`). The plugin
+  consumes that swipe so it does not also trigger Hyprland's workspace swipe.
+- Two-finger scroll anywhere in the overview pans the workspace tape; scrolling
+  never requires the pointer to be over the tape.
+- Two/three-finger horizontal swipe in the overview moves the workspace tape
+  selection and switches workspace.
+- Tap a window tile to focus it; tap a workspace tile to switch workspace;
+  tap-and-drag a window tile onto a workspace tile to move the window there;
+  tap the `+` placeholder to create a workspace.
+- Right click or two-finger tap can close via normal pointer click handling.
+
+### Touchscreen only
+
+- Tap a window tile to focus it; tap a workspace tile to switch workspace.
+- Touch-and-drag a window tile onto a workspace tile to move the window there.
+- Drag horizontally on the workspace tape to pan it.
+- Tap the `+` placeholder to create and switch to a new numbered workspace.
+- Tap empty space to close; touch cancellation cleanly cancels a pending drag.
+
+### Mixed input
+
+Mouse, touchpad, touchscreen, and keyboard can be interleaved. Pointer and touch
+routes are consumed while the overview is open, touch events track their own
+contact state without disturbing mouse hover, and keyboard navigation continues
+to work while a pointer/touch drag is in progress. Right click always closes;
+`Esc`/close keys always work.
+
+## Configuration
+
+All settings live under `plugin.hyproverview` (Lua) / `plugin:hyproverview:*`:
+
+- `gap_size`, `margin`, `background`, `background_blur`
+- `border_col`, `hover_border_col`, `border_size`, `window_order`
+- `tape_gap`, `tape_margin`, `tape_height`, `tape_background`, `tape_border_col`,
+  `tape_active_border_col`, `tape_active_background`, `tape_drop_border_col`,
+  `tape_drop_background`, `tape_placeholder_col`, `tape_text_color`,
+  `tape_text_size`
+- `show_new_workspace`, `tape_show_specials`, `drag_threshold`
+- `gesture_open`, `gesture_open_fingers`, `gesture_open_distance`
+- `keys_left`, `keys_right`, `keys_up`, `keys_down`, `keys_default_action`,
+  `keys_bring`, `keys_bring_replace`, `keys_close`, `keys_filter_toggle`,
+  `keys_filter_close`, `keys_filter_bring`, `keys_filter_bring_replace`,
+  `keys_filter_left`, `keys_filter_right`, `keys_filter_up`, `keys_filter_down`,
+  `keys_tape_left`, `keys_tape_right`
+- `show_window_text`, `window_text_font`, `window_text_size`,
+  `window_text_color`, `window_text_backplate_col`, `window_text_padding`
+- `animation_in_ms`, `animation_out_ms`, `animation_scale`
+
+Example:
+
+```lua
+hl.config({
+    plugin = {
+        hyproverview = {
+            gap_size = 20,
+            margin = 40,
+            tape_height = 96,
+            show_new_workspace = 1,
+        },
+    },
+})
+```
+
+## Notes
+
+Cross-workspace dragging intentionally moves windows at workspace level and lets
+each layout decide placement. It does not map the pointer into scrolling/monocle
+layout geometry. Low-GPU mode is the current default behavior. Higher-fidelity cached workspace
+thumbnails are a later opt-in step described in `PLAN.md`.

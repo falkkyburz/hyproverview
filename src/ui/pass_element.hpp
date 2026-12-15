@@ -1,0 +1,28 @@
+#pragma once
+
+#include <hyprland/src/render/pass/PassElement.hpp>
+
+class CHyproPassElement : public IPassElement {
+  public:
+    explicit CHyproPassElement(bool foreground) : m_foreground(foreground) {
+        ;
+    }
+    ~CHyproPassElement() override = default;
+
+    std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override;
+    bool                          needsLiveBlur(Render::CRenderContext& ctx) override;
+    bool                          needsPrecomputeBlur(Render::CRenderContext& ctx) override;
+    std::optional<CBox>           boundingBox(Render::CRenderContext& ctx) override;
+    CRegion                       opaqueRegion(Render::CRenderContext& ctx) override;
+
+    const char*                   passName() override {
+        return "CHyproPassElement";
+    }
+
+    ePassElementType type() override {
+        return EK_CUSTOM;
+    }
+
+  private:
+    bool m_foreground = false;
+};
