@@ -118,7 +118,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         });
     swipeBegin = Event::bus()->m_events.gesture.swipe.begin.listen(
         [](const IPointer::SSwipeBeginEvent& event, Event::SCallbackInfo& info) {
-            if (g_pOverview) {
+            if (g_pOverview && !g_pOverview->isSuspended()) {
                 info.cancelled = g_pOverview->swipeBegin(event.fingers);
                 return;
             }
@@ -136,7 +136,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         });
     swipeUpdate = Event::bus()->m_events.gesture.swipe.update.listen(
         [](const IPointer::SSwipeUpdateEvent& event, Event::SCallbackInfo& info) {
-            if (g_pOverview) {
+            if (g_pOverview && !g_pOverview->isSuspended()) {
                 if (swipeOpenedOverview) {
                     info.cancelled = true;
                     return;

@@ -20,6 +20,7 @@
 #include <hyprland/src/desktop/state/FocusState.hpp>
 #include <hyprland/src/desktop/state/GlobalWindowController.hpp>
 #include <hyprland/src/desktop/state/WindowState.hpp>
+#include <hyprland/src/desktop/view/LayerSurface.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/event/EventBus.hpp>
 #include <hyprland/src/eventLoop/EventLoopManager.hpp>
@@ -40,6 +41,7 @@
 #include <hyprland/src/render/pass/TexPassElement.hpp>
 #include <hyprland/src/state/workspace/State.hpp>
 #include <hyprland/src/workspace/HLWorkspace.hpp>
+#include <hyprland/protocols/wlr-layer-shell-unstable-v1.hpp>
 #include <hyprland/src/seat/SeatManager.hpp>
 #undef private
 #undef protected
@@ -168,7 +170,7 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
 
     mouseMoveHook = Event::bus()->m_events.input.mouse.move.listen(
         [this, onCursorMove](Vector2D pos, Event::SCallbackInfo& info) {
-            if (!g_pOverview)
+            if (!g_pOverview || g_pOverview->isSuspended())
                 return;
             info.cancelled = true;
             onCursorMove(pos);
@@ -181,28 +183,28 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
     };
     touchMoveHook = Event::bus()->m_events.input.touch.motion.listen(
         [this, touchGlobal](const ITouch::SMotionEvent& event, Event::SCallbackInfo& info) {
-            if (!g_pOverview)
+            if (!g_pOverview || g_pOverview->isSuspended())
                 return;
             info.cancelled = true;
             touchMove(touchGlobal(event.pos), event.touchID);
         });
     touchDownHook = Event::bus()->m_events.input.touch.down.listen(
         [this, touchGlobal](const ITouch::SDownEvent& event, Event::SCallbackInfo& info) {
-            if (!g_pOverview)
+            if (!g_pOverview || g_pOverview->isSuspended())
                 return;
             info.cancelled = true;
             touchDown(touchGlobal(event.pos), event.touchID);
         });
     touchUpHook = Event::bus()->m_events.input.touch.up.listen(
         [this](const ITouch::SUpEvent&, Event::SCallbackInfo& info) {
-            if (!g_pOverview || !g_pOverview->touchActive)
+            if (!g_pOverview || g_pOverview->isSuspended() || !g_pOverview->touchActive)
                 return;
             info.cancelled = true;
             g_pOverview->touchUp();
         });
     touchCancelHook = Event::bus()->m_events.input.touch.cancel.listen(
         [this](const ITouch::SCancelEvent&, Event::SCallbackInfo& info) {
-            if (!g_pOverview || !g_pOverview->touchActive)
+            if (!g_pOverview || g_pOverview->isSuspended() || !g_pOverview->touchActive)
                 return;
             info.cancelled = true;
             g_pOverview->touchCancel();
@@ -247,15 +249,22 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
     windowChangeHooks.push_back(EVENTS.monitor.added.listen(refreshWindows));
     windowChangeHooks.push_back(EVENTS.monitor.removed.listen(refreshWindows));
     windowChangeHooks.push_back(EVENTS.monitor.layoutChanged.listen(refreshWindows));
+    windowChangeHooks.push_back(
+        EVENTS.layer.opened.listen([this](PHLLS) { refreshOverlaySuspension(); }));
+    windowChangeHooks.push_back(
+        EVENTS.layer.closed.listen([this](PHLLS) { refreshOverlaySuspension(); }));
     windowChangeHooks.push_back(EVENTS.config.props_refreshed.listen([this](bool) {
         windowsDirty    = true;
         workspacesDirty = true;
         damage();
     }));
 
-    Pointer::Cursor::overrideController()->setOverride("left_ptr",
-                                                       Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
-    cursorOverrideSet = true;
+    overlaySuspended = hasOverlaySurface();
+    if (!overlaySuspended) {
+        Pointer::Cursor::overrideController()->setOverride(
+            "left_ptr", Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
+        cursorOverrideSet = true;
+    }
 
     damage();
 }
@@ -1126,11 +1135,51 @@ bool CCombinedOverview::isClosing() const {
     return closing;
 }
 
+bool CCombinedOverview::isSuspended() const {
+    return overlaySuspended;
+}
+
+bool CCombinedOverview::hasOverlaySurface() const {
+    const auto MONITOR = pMonitor.lock();
+    if (!MONITOR)
+        return false;
+    for (const auto& ref : MONITOR->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY]) {
+        const auto LAYER = ref.lock();
+        if (LAYER && LAYER->mapped())
+            return true;
+    }
+    return false;
+}
+
+void CCombinedOverview::refreshOverlaySuspension() {
+    const bool SUSPENDED = hasOverlaySurface();
+    if (SUSPENDED == overlaySuspended)
+        return;
+
+    overlaySuspended = SUSPENDED;
+    if (SUSPENDED) {
+        if (cursorOverrideSet) {
+            Pointer::Cursor::overrideController()->unsetOverride(
+                Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
+            cursorOverrideSet = false;
+        }
+    } else if (!closing && pMonitor) {
+        Pointer::Cursor::overrideController()->setOverride(
+            "left_ptr", Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
+        cursorOverrideSet = true;
+    }
+    damage();
+}
+
 void CCombinedOverview::render(Render::CRenderContext& ctx) {
     if (closing && animationComplete()) {
         finishClose();
         return;
     }
+
+    refreshOverlaySuspension();
+    if (overlaySuspended)
+        return;
 
     const auto MONITOR = pMonitor.lock();
     if (!MONITOR)

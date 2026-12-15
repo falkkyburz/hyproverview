@@ -158,6 +158,8 @@ bool CCombinedOverview::handleKeyPress(const IKeyboard::SKeyEvent& event) {
 }
 
 void handleOverviewKey(const IKeyboard::SKeyEvent& event, Event::SCallbackInfo& info) {
+    if (g_pOverview && g_pOverview->isSuspended())
+        return;
     bool consumed = false;
     if (event.state == WL_KEYBOARD_KEY_STATE_PRESSED) {
         g_consumedKeys.release(event.keycode);
@@ -175,6 +177,10 @@ void handleOverviewKey(const IKeyboard::SKeyEvent& event, Event::SCallbackInfo& 
 }
 
 void handleOverviewButton(const IPointer::SButtonEvent& event, Event::SCallbackInfo& info) {
+    if (g_pOverview && g_pOverview->isSuspended()) {
+        g_consumedButtons.release(event.button);
+        return;
+    }
     if (event.state != WL_POINTER_BUTTON_STATE_PRESSED) {
         if (g_pOverview)
             g_pOverview->pointerRelease(Input::mgr()->getMouseCoordsInternal(), event.button);
@@ -193,7 +199,7 @@ void handleOverviewButton(const IPointer::SButtonEvent& event, Event::SCallbackI
 }
 
 bool handleOverviewAxis(const IPointer::SAxisEvent& event, Event::SCallbackInfo& info) {
-    if (!g_pOverview)
+    if (!g_pOverview || g_pOverview->isSuspended())
         return false;
     const bool CONSUMED = g_pOverview->handleAxis(event.delta);
     if (CONSUMED)

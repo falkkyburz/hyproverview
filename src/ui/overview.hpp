@@ -61,6 +61,7 @@ class CCombinedOverview {
     bool          backgroundBlurEnabled() const;
     bool          occludesScene() const;
     bool          isClosing() const;
+    bool          isSuspended() const;
 
     PHLMONITORREF pMonitor;
 
@@ -112,6 +113,8 @@ class CCombinedOverview {
     bool                      animationComplete() const;
     void                      applyDropTarget(const Hypro::SDropTarget& target);
     PHLWORKSPACE              createWorkspaceAfterLastNumbered();
+    bool                      hasOverlaySurface() const;
+    void                      refreshOverlaySuspension();
 
     std::vector<SWindowEntry> allWindows;
     std::vector<SWindowEntry> previews;
@@ -141,6 +144,7 @@ class CCombinedOverview {
     bool                                  filterMode              = false;
     bool                                  filterDeleteHeld        = false;
     bool                                  cursorOverrideSet       = false;
+    bool                                  overlaySuspended        = false;
     bool                                  windowsDirty            = true;
     bool                                  workspacesDirty         = true;
     bool                                  draggingWorkspaceSwitch = false;
