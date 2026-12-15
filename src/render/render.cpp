@@ -11,6 +11,7 @@
 #include <hyprland/src/config/ConfigValue.hpp>
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/desktop/DesktopTypes.hpp>
+#include <hyprland/src/desktop/state/WindowState.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/desktop/view/types/Geometric.hpp>
 #include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
@@ -332,7 +333,8 @@ namespace {
 }
 
 void render_window_at_box(CRenderContext& ctx, PHLWINDOW window, PHLMONITOR monitor,
-                          const Time::steady_tp& time, CBox box, float alpha) {
+                          const Time::steady_tp& time, CBox box, float alpha,
+                          std::optional<CBox> clipPx) {
     if (!window || !window->mapped() || !monitor || box.empty() || !g_renderWindow)
         return;
 
@@ -358,7 +360,8 @@ void render_window_at_box(CRenderContext& ctx, PHLWINDOW window, PHLMONITOR moni
     const float    SCALE        = box.w / WINDOW_SIZE.x;
     const Vector2D TRANSFORM = (box.pos() / SCALE - PRESENTATION.floatingOffset) * monitor->m_scale;
 
-    const CBox     CLIP = CBox{box.pos(), box.size()}.scale(monitor->m_scale).round();
+    const CBox     CLIP = clipPx ? clipPx->copy().round() :
+                                   CBox{box.pos(), box.size()}.scale(monitor->m_scale).round();
     addOverviewRenderContext(ctx, true, CLIP, alpha);
 
     SRenderModifData data{};
@@ -433,31 +436,50 @@ void render_workspace_windows_at_box(CRenderContext& ctx, PHLMONITOR monitor,
                                      CBox box) {
     if (!monitor || !workspace || box.empty() || !Render::renderer())
         return;
-    if (workspace->m_monitor != monitor || monitor->m_transformedSize.x <= 0)
+    if (workspace->m_monitor != monitor || monitor->m_size.x <= 1.0 || monitor->m_size.y <= 1.0)
         return;
 
-    static void* fn = nullptr;
-    if (!fn)
-        fn = resolveSymbol(
-            "_ZN6Render13IHyprRenderer28renderAllClientsForWorkspaceERNS_"
-            "14CRenderContextEN9Hyprutils6"
-            "Memory14CSharedPointerIN7Monitor8CMonitorEEENS5_"
-            "IN9Workspace12CHLWorkspaceEEERKNSt6chron"
-            "o10time_pointINSC_3_V212steady_clockENSC_8durationIlSt5ratioILl1ELl1000000000EEEEEENS_"
-            "10eSceneModeERKNS3_4Math8Vector2DERKf");
-    if (!fn)
-        return;
+    // Compose the thumbnail from each window's goal geometry instead of rendering
+    // the live workspace scene, so layout animations do not make thumbnails flicker.
+    const auto DRAW_WINDOWS = [&](bool floating) {
+        for (const auto& window : Desktop::windowState()->windows()) {
+            if (!window || !window->mapped() || window->isHidden())
+                continue;
+            if (window->m_workspace != workspace)
+                continue;
+            if (window->isFloating() != floating)
+                continue;
 
-    const float WS_SCALE = box.w / monitor->m_transformedSize.x;
-    if (WS_SCALE <= 0.F)
-        return;
-    const Vector2D TRANSLATE = {box.x / WS_SCALE, box.y / WS_SCALE};
-    const CBox     CLIP      = CBox{box.pos(), box.size()}.round();
+            CBox WB = window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL);
+            if (WB.w <= 1.0 || WB.h <= 1.0)
+                WB = window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
+            if (WB.w <= 1.0 || WB.h <= 1.0)
+                continue;
 
-    addOverviewRenderContext(ctx, true, CLIP);
-    ((render_all_clients_t)fn)(Render::renderer().get(), ctx, monitor, workspace, time,
-                               eSceneMode::WORKSPACE_WINDOWS, TRANSLATE, WS_SCALE);
-    addOverviewRenderContext(ctx, false);
+            const double NX = (WB.x - monitor->m_position.x) / monitor->m_size.x;
+            const double NY = (WB.y - monitor->m_position.y) / monitor->m_size.y;
+            const double NW = WB.w / monitor->m_size.x;
+            const double NH = WB.h / monitor->m_size.y;
+            if (NX + NW <= 0.0 || NY + NH <= 0.0 || NX >= 1.0 || NY >= 1.0)
+                continue;
+
+            CBox targetPx{
+                box.x + NX * box.w,
+                box.y + NY * box.h,
+                NW * box.w,
+                NH * box.h,
+            };
+            if (targetPx.w <= 0 || targetPx.h <= 0)
+                continue;
+
+            const CBox targetLogical =
+                targetPx.copy().scale(1.0 / monitor->m_scale).translate(monitor->m_position);
+            render_window_at_box(ctx, window, monitor, time, targetLogical, 1.F, box);
+        }
+    };
+
+    DRAW_WINDOWS(false);
+    DRAW_WINDOWS(true);
 }
 
 void render_monitor_background(CRenderContext& ctx, PHLMONITOR monitor, const Time::steady_tp& time,

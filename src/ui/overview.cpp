@@ -106,6 +106,13 @@ namespace {
         return color.modifyA(static_cast<float>(color.a * std::clamp(alpha, 0.0, 1.0)));
     }
 
+    CHyprColor opaqueOver(const CHyprColor& foreground, const CHyprColor& background) {
+        const double A = std::clamp(foreground.a, 0.0, 1.0);
+        return CHyprColor(static_cast<float>(foreground.r * A + background.r * (1.0 - A)),
+                          static_cast<float>(foreground.g * A + background.g * (1.0 - A)),
+                          static_cast<float>(foreground.b * A + background.b * (1.0 - A)), 1.F);
+    }
+
     CBox toPixelBox(const Hypro::SBox& box, double scale) {
         return CBox{box.x * scale, box.y * scale, box.w * scale, box.h * scale};
     }
@@ -1221,9 +1228,17 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
             Render::IHyprRenderer::addPassElement(ctx, makeUnique<CBorderPassElement>(border));
         };
 
-        const auto TAPE_NORMAL = CHyprColor(static_cast<uint64_t>(*PTAPEBORDER()));
-        const auto TAPE_ACTIVE = CHyprColor(static_cast<uint64_t>(*PTAPEACTIVEBORDER()));
-        const auto TAPE_DROP   = CHyprColor(static_cast<uint64_t>(*PTAPEDROPBORDER()));
+        // Composite configured (possibly translucent) borders over the tile backing so
+        // the border ring is opaque and masks square content corners completely.
+        const auto TAPE_BACKING   = CHyprColor(static_cast<uint64_t>(*PTAPEBACKGROUND()));
+        const auto TAPE_ACTIVE_BK = CHyprColor(static_cast<uint64_t>(*PTAPEACTIVEBG()));
+        const auto TAPE_DROP_BK   = CHyprColor(static_cast<uint64_t>(*PTAPEDROPBG()));
+        const auto TAPE_NORMAL =
+            opaqueOver(CHyprColor(static_cast<uint64_t>(*PTAPEBORDER())), TAPE_BACKING);
+        const auto TAPE_ACTIVE =
+            opaqueOver(CHyprColor(static_cast<uint64_t>(*PTAPEACTIVEBORDER())), TAPE_ACTIVE_BK);
+        const auto TAPE_DROP =
+            opaqueOver(CHyprColor(static_cast<uint64_t>(*PTAPEDROPBORDER())), TAPE_DROP_BK);
         for (const auto& tape : tapeFrames) {
             const auto& COLOR = tape.dropTarget ? TAPE_DROP :
                 tape.active || tape.hovered     ? TAPE_ACTIVE :
@@ -1231,8 +1246,11 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
             ADD_BORDER(tape.boxPx, multiplyAlpha(COLOR, VISIBLE));
         }
 
-        const auto GRID_NORMAL = CHyprColor(static_cast<uint64_t>(*PBORDER()));
-        const auto GRID_HOVER  = CHyprColor(static_cast<uint64_t>(*PHOVERBORDER()));
+        const auto GRID_BACKING = CHyprColor(static_cast<uint64_t>(*PBACKGROUND()));
+        const auto GRID_NORMAL =
+            opaqueOver(CHyprColor(static_cast<uint64_t>(*PBORDER())), GRID_BACKING);
+        const auto GRID_HOVER =
+            opaqueOver(CHyprColor(static_cast<uint64_t>(*PHOVERBORDER())), GRID_BACKING);
         for (const auto& tile : frameTiles)
             ADD_BORDER(tile.tilePx,
                        multiplyAlpha(tile.selected ? GRID_HOVER : GRID_NORMAL, VISIBLE));

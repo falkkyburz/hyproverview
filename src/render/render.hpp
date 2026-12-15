@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 #include <hyprland/src/helpers/math/Math.hpp>
@@ -14,7 +15,8 @@ namespace Render {
 
 // Render a single window scaled into a global logical box.
 void render_window_at_box(Render::CRenderContext& ctx, PHLWINDOW window, PHLMONITOR monitor,
-                          const Time::steady_tp& time, CBox box, float alpha = 1.F);
+                          const Time::steady_tp& time, CBox box, float alpha = 1.F,
+                          std::optional<CBox> clipPx = std::nullopt);
 
 // Render a workspace's contents scaled into a monitor-local box (relative to (0, 0)).
 // The workspace is temporarily activated/visible while the original renderWorkspace runs,
