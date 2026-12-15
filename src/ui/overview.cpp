@@ -159,9 +159,15 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
 
     pointerPosLocal   = Input::mgr()->getMouseCoordsInternal() - pMonitor->m_position;
     lastMousePosLocal = pointerPosLocal;
-    selectedIndex     = hoveredWindowIndex();
-    if (selectedIndex < 0 && !previews.empty())
-        selectedIndex = 0;
+    if (const auto TAPE_INDEX = hoveredWorkspaceIndex(); TAPE_INDEX >= 0) {
+        activeSelection        = EActiveSelection::WORKSPACE;
+        selectedWorkspaceIndex = TAPE_INDEX;
+    } else {
+        activeSelection = EActiveSelection::WINDOW;
+        selectedIndex   = hoveredWindowIndex();
+        if (selectedIndex < 0 && !previews.empty())
+            selectedIndex = 0;
+    }
 
     auto onCursorMove = [this](Vector2D) {
         if (!pMonitor)
@@ -240,7 +246,22 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
     windowChangeHooks.push_back(EVENTS.workspace.removed.listen(refreshWorkspaces));
     windowChangeHooks.push_back(EVENTS.workspace.renamed.listen(refreshWorkspaces));
     windowChangeHooks.push_back(EVENTS.workspace.moveToMonitor.listen(refreshWorkspaces));
-    windowChangeHooks.push_back(EVENTS.workspace.active.listen(refreshWorkspaces));
+    windowChangeHooks.push_back(EVENTS.workspace.active.listen([this](PHLWORKSPACE workspace) {
+        workspacesDirty    = true;
+        windowsDirty       = true;
+        const auto MONITOR = pMonitor.lock();
+        if (!closing && MONITOR && workspace && workspace == MONITOR->m_activeWorkspace) {
+            activeSelection           = EActiveSelection::WORKSPACE;
+            pendingWorkspaceSelection = workspace;
+            for (size_t i = 0; i < workspaces.size(); ++i) {
+                if (workspaces[i].workspace == workspace) {
+                    selectedWorkspaceIndex = static_cast<int>(i);
+                    break;
+                }
+            }
+        }
+        damage();
+    }));
     windowChangeHooks.push_back(
         EVENTS.workspace.specialActive.listen([this](PHLWORKSPACE, PHLMONITOR) {
             workspacesDirty = true;
@@ -430,7 +451,15 @@ void CCombinedOverview::collectWorkspaces() {
     }
 
     selectedWorkspaceIndex = -1;
-    if (!OLD_KEY.empty()) {
+    if (pendingWorkspaceSelection) {
+        for (size_t i = 0; i < workspaces.size(); ++i) {
+            if (workspaces[i].workspace == pendingWorkspaceSelection) {
+                selectedWorkspaceIndex = static_cast<int>(i);
+                break;
+            }
+        }
+        pendingWorkspaceSelection.reset();
+    } else if (!OLD_KEY.empty()) {
         for (size_t i = 0; i < workspaces.size(); ++i) {
             if (workspaces[i].item.key == OLD_KEY) {
                 selectedWorkspaceIndex = static_cast<int>(i);
@@ -536,7 +565,15 @@ int CCombinedOverview::hoveredWorkspaceIndex() const {
 }
 
 void CCombinedOverview::selectHoveredWindow() {
-    selectedIndex = hoveredWindowIndex();
+    if (const auto TAPE_INDEX = hoveredWorkspaceIndex(); TAPE_INDEX >= 0) {
+        selectWorkspace(TAPE_INDEX, false);
+        return;
+    }
+    const auto INDEX = hoveredWindowIndex();
+    if (INDEX >= 0 && INDEX < (int)previews.size()) {
+        activeSelection = EActiveSelection::WINDOW;
+        selectedIndex   = INDEX;
+    }
 }
 
 void CCombinedOverview::selectAt(const Vector2D& globalPos) {
@@ -555,7 +592,8 @@ void CCombinedOverview::selectAt(const Vector2D& globalPos) {
 
     const auto INDEX = hoveredWindowIndex();
     if (INDEX >= 0 && INDEX < (int)previews.size()) {
-        selectedIndex = INDEX;
+        activeSelection = EActiveSelection::WINDOW;
+        selectedIndex   = INDEX;
         close(true, false, false);
         return;
     }
@@ -587,8 +625,9 @@ void CCombinedOverview::pointerPress(const Vector2D& globalPos, uint32_t button)
 
     const auto INDEX = hoveredWindowIndex();
     if (INDEX >= 0 && INDEX < (int)previews.size()) {
-        selectedIndex = INDEX;
-        dragWindow    = previews[INDEX].window;
+        activeSelection = EActiveSelection::WINDOW;
+        selectedIndex   = INDEX;
+        dragWindow      = previews[INDEX].window;
         drag.begin(INDEX, {LOCAL.x, LOCAL.y},
                    std::max<double>(0.0, static_cast<double>(*PDRAGTHRESHOLD())));
         damage();
@@ -628,7 +667,8 @@ void CCombinedOverview::pointerRelease(const Vector2D& globalPos, uint32_t butto
     drag.cancel();
     dragWindow.reset();
     if (INDEX >= 0 && INDEX < (int)previews.size()) {
-        selectedIndex = INDEX;
+        activeSelection = EActiveSelection::WINDOW;
+        selectedIndex   = INDEX;
         close(true, false, false);
     }
 }
@@ -652,15 +692,22 @@ void CCombinedOverview::pointerMove(const Vector2D& globalPos) {
             const auto TARGET = drag.targetAt({LOCAL.x, LOCAL.y}, tapeLayout, items);
             dropWorkspace =
                 TARGET.kind == Hypro::EDropTargetKind::NONE ? -1 : TARGET.workspaceIndex;
-            hoveredWorkspace = hoveredWorkspaceIndex();
             damage();
             return;
         }
     }
 
-    hoveredWorkspace = hoveredWorkspaceIndex();
-    if (const auto INDEX = hoveredWindowIndex(); INDEX >= 0 && INDEX < (int)previews.size())
-        selectedIndex = INDEX;
+    if (const auto TAPE_INDEX = hoveredWorkspaceIndex(); TAPE_INDEX >= 0) {
+        activeSelection        = EActiveSelection::WORKSPACE;
+        selectedWorkspaceIndex = TAPE_INDEX;
+        damage();
+        return;
+    }
+
+    if (const auto INDEX = hoveredWindowIndex(); INDEX >= 0 && INDEX < (int)previews.size()) {
+        activeSelection = EActiveSelection::WINDOW;
+        selectedIndex   = INDEX;
+    }
     damage();
 }
 
@@ -694,7 +741,9 @@ void CCombinedOverview::touchDown(const Vector2D& globalPos, int32_t touchID) {
     lastMousePosLocal  = LOCAL;
 
     if (const auto TAPE_INDEX = hoveredWorkspaceIndex(); TAPE_INDEX >= 0) {
-        touchOnTape = true;
+        touchOnTape            = true;
+        activeSelection        = EActiveSelection::WORKSPACE;
+        selectedWorkspaceIndex = TAPE_INDEX;
         damage();
         return;
     }
@@ -702,6 +751,7 @@ void CCombinedOverview::touchDown(const Vector2D& globalPos, int32_t touchID) {
     const auto INDEX = hoveredWindowIndex();
     if (INDEX >= 0 && INDEX < (int)previews.size()) {
         touchStartedOnGrid = true;
+        activeSelection    = EActiveSelection::WINDOW;
         selectedIndex      = INDEX;
         dragWindow         = previews[INDEX].window;
         drag.begin(INDEX, {LOCAL.x, LOCAL.y},
@@ -743,15 +793,15 @@ void CCombinedOverview::touchMove(const Vector2D& globalPos, int32_t touchID) {
             const auto TARGET = drag.targetAt({LOCAL.x, LOCAL.y}, tapeLayout, items);
             dropWorkspace =
                 TARGET.kind == Hypro::EDropTargetKind::NONE ? -1 : TARGET.workspaceIndex;
-            hoveredWorkspace = hoveredWorkspaceIndex();
             damage();
         }
         return;
     }
 
-    hoveredWorkspace = hoveredWorkspaceIndex();
-    if (const auto INDEX = hoveredWindowIndex(); INDEX >= 0 && INDEX < (int)previews.size())
-        selectedIndex = INDEX;
+    if (const auto INDEX = hoveredWindowIndex(); INDEX >= 0 && INDEX < (int)previews.size()) {
+        activeSelection = EActiveSelection::WINDOW;
+        selectedIndex   = INDEX;
+    }
     damage();
 }
 
@@ -802,7 +852,8 @@ void CCombinedOverview::touchUp() {
         drag.cancel();
         dragWindow.reset();
         if (INDEX >= 0 && INDEX < (int)previews.size()) {
-            selectedIndex = INDEX;
+            activeSelection = EActiveSelection::WINDOW;
+            selectedIndex   = INDEX;
             close(true, false, false);
         }
         return;
@@ -861,12 +912,13 @@ void CCombinedOverview::moveSelection(int dx, int dy) {
     if (previews.empty())
         return;
 
-    const int NEXT = Hypro::windowGridMoveSelection(selectedIndex, std::max(1, gridLayout.cols),
-                                                    (int)previews.size(), dx, dy);
-    if (NEXT != selectedIndex) {
-        selectedIndex = NEXT;
+    const int  NEXT    = Hypro::windowGridMoveSelection(selectedIndex, std::max(1, gridLayout.cols),
+                                                        (int)previews.size(), dx, dy);
+    const bool CHANGED = activeSelection != EActiveSelection::WINDOW || NEXT != selectedIndex;
+    activeSelection    = EActiveSelection::WINDOW;
+    selectedIndex      = NEXT;
+    if (CHANGED)
         damage();
-    }
 }
 
 void CCombinedOverview::moveWorkspaceSelection(int delta) {
@@ -874,7 +926,7 @@ void CCombinedOverview::moveWorkspaceSelection(int delta) {
         return;
     const int NEXT = Hypro::moveWorkspaceTapeSelection(selectedWorkspaceIndex,
                                                        (int)workspaces.size(), delta, false);
-    if (NEXT != selectedWorkspaceIndex)
+    if (NEXT != selectedWorkspaceIndex || activeSelection != EActiveSelection::WORKSPACE)
         selectWorkspace(NEXT, true);
 }
 
@@ -882,6 +934,7 @@ void CCombinedOverview::selectWorkspace(int index, bool switchWorkspace) {
     if (index < 0 || index >= (int)workspaces.size())
         return;
 
+    activeSelection        = EActiveSelection::WORKSPACE;
     selectedWorkspaceIndex = index;
     Hypro::ensureWorkspaceTapeSelectionVisible(index, (int)workspaces.size(), tapeLayout,
                                                tapeScroll);
@@ -1003,11 +1056,25 @@ void CCombinedOverview::setFilterQuery(std::string query) {
     rebuildVisiblePreviews();
 }
 
+void CCombinedOverview::activateSelection(bool bring, bool replaceInitial) {
+    if (closing)
+        return;
+
+    if (activeSelection == EActiveSelection::WORKSPACE) {
+        if (selectedWorkspaceIndex >= 0 && selectedWorkspaceIndex < (int)workspaces.size())
+            selectWorkspace(selectedWorkspaceIndex, true);
+        close(false);
+        return;
+    }
+
+    close(true, bring, replaceInitial);
+}
+
 void CCombinedOverview::runDefaultSelected() {
     switch (options.defaultAction) {
-        case Hypro::EDefaultAction::SELECT: close(true, false, false); return;
-        case Hypro::EDefaultAction::BRING: close(true, true, false); return;
-        case Hypro::EDefaultAction::BRING_REPLACE: close(true, true, true); return;
+        case Hypro::EDefaultAction::SELECT: activateSelection(false, false); return;
+        case Hypro::EDefaultAction::BRING: activateSelection(true, false); return;
+        case Hypro::EDefaultAction::BRING_REPLACE: activateSelection(true, true); return;
     }
 }
 
@@ -1098,11 +1165,16 @@ void CCombinedOverview::close(bool focusSelection, bool bringSelection,
     dragWindow.reset();
     dropWorkspace = -1;
 
-    PHLWINDOW selectedWindow;
-    if (focusSelection && selectedIndex >= 0 && selectedIndex < (int)previews.size())
-        selectedWindow = previews[selectedIndex].window;
-    if (selectedWindow)
-        focusWindow(selectedWindow, bringSelection, replaceInitialSelection);
+    if (focusSelection && activeSelection == EActiveSelection::WORKSPACE) {
+        if (selectedWorkspaceIndex >= 0 && selectedWorkspaceIndex < (int)workspaces.size())
+            selectWorkspace(selectedWorkspaceIndex, true);
+    } else if (focusSelection) {
+        PHLWINDOW selectedWindow;
+        if (selectedIndex >= 0 && selectedIndex < (int)previews.size())
+            selectedWindow = previews[selectedIndex].window;
+        if (selectedWindow)
+            focusWindow(selectedWindow, bringSelection, replaceInitialSelection);
+    }
 
     damage();
 }
@@ -1254,20 +1326,21 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
         auto box = gridLayout.tiles[i];
         box = {box.x + box.w * (1.0 - TILE_SCALE) / 2.0, box.y + box.h * (1.0 - TILE_SCALE) / 2.0,
                box.w * TILE_SCALE, box.h * TILE_SCALE};
-        CBox px = toPixelBox(box, SCALE).round();
-        frameTiles.push_back(
-            {previews[i].window, px, static_cast<float>(VISIBLE), (int)i == selectedIndex});
+        CBox       px = toPixelBox(box, SCALE).round();
+        const bool SELECTED =
+            activeSelection == EActiveSelection::WINDOW && (int)i == selectedIndex;
+        frameTiles.push_back({previews[i].window, px, static_cast<float>(VISIBLE), SELECTED});
     }
 
     tapeFrames.clear();
     tapeFrames.reserve(tapeLayout.tiles.size());
     for (size_t i = 0; i < tapeLayout.tiles.size() && i < workspaces.size(); ++i) {
-        auto       box     = tapeLayout.tiles[i];
-        CBox       px      = toPixelBox(box, SCALE).round();
-        const bool ACTIVE  = workspaces[i].item.active;
-        const bool HOVERED = (int)i == hoveredWorkspace;
-        const bool DROP    = (int)i == dropWorkspace;
-        tapeFrames.push_back({i, px, ACTIVE, HOVERED, DROP, workspaces[i].item.placeholder});
+        auto       box = tapeLayout.tiles[i];
+        CBox       px  = toPixelBox(box, SCALE).round();
+        const bool SELECTED =
+            activeSelection == EActiveSelection::WORKSPACE && (int)i == selectedWorkspaceIndex;
+        const bool DROP = (int)i == dropWorkspace;
+        tapeFrames.push_back({i, px, SELECTED, DROP, workspaces[i].item.placeholder});
     }
 
     const auto NOW = Time::steadyNow();
@@ -1334,7 +1407,7 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
             opaqueOver(CHyprColor(static_cast<uint64_t>(*PTAPEDROPBORDER())), TAPE_DROP_BK);
         for (const auto& tape : tapeFrames) {
             const auto& COLOR = tape.dropTarget ? TAPE_DROP :
-                tape.active || tape.hovered     ? TAPE_ACTIVE :
+                tape.selected                   ? TAPE_ACTIVE :
                                                   TAPE_NORMAL;
             ADD_BORDER(tape.boxPx, multiplyAlpha(COLOR, VISIBLE));
         }
@@ -1383,8 +1456,8 @@ void CCombinedOverview::drawBackground(Render::CRenderContext& ctx) {
 
     for (const auto& tape : tapeFrames) {
         const auto&  COLOR_BG      = tape.dropTarget ? TAPE_DROP_BG :
+            tape.selected                            ? TAPE_ACTIVE_BG :
             tape.placeholder                         ? TAPE_PLACEHOLDER_BG :
-            tape.active                              ? TAPE_ACTIVE_BG :
                                                        TAPE_BG;
         const double ROUND_LOGICAL = TAPE_BORDER > 0 ? std::min(10.0, 2.0 * TAPE_BORDER) : 10.0;
         const int    ROUND =

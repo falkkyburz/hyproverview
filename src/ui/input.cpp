@@ -142,8 +142,8 @@ bool CCombinedOverview::handleKeyPress(const IKeyboard::SKeyEvent& event) {
         case EKeyAction::WORKSPACE_LEFT: moveWorkspaceSelection(-1); break;
         case EKeyAction::WORKSPACE_RIGHT: moveWorkspaceSelection(1); break;
         case EKeyAction::DEFAULT_ACTION: runDefaultSelected(); break;
-        case EKeyAction::BRING: close(true, true, false); break;
-        case EKeyAction::BRING_REPLACE: close(true, true, true); break;
+        case EKeyAction::BRING: activateSelection(true, false); break;
+        case EKeyAction::BRING_REPLACE: activateSelection(true, true); break;
         case EKeyAction::CLOSE: close(false); break;
         case EKeyAction::TOGGLE_FILTER: toggleFilterMode(); break;
         case EKeyAction::DELETE_CHARACTER:

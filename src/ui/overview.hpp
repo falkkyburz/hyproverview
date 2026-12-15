@@ -40,6 +40,7 @@ class CCombinedOverview {
     void          damage();
     void          close(bool focusSelection = false, bool bringSelection = false,
                         bool replaceInitialSelection = false);
+    void          activateSelection(bool bring = false, bool replaceInitial = false);
     void          selectHoveredWindow();
     void          moveSelection(int dx, int dy);
     void          moveWorkspaceSelection(int delta);
@@ -87,10 +88,14 @@ class CCombinedOverview {
     struct STapeFrame {
         size_t index = 0;
         CBox   boxPx;
-        bool   active      = false;
-        bool   hovered     = false;
+        bool   selected    = false;
         bool   dropTarget  = false;
         bool   placeholder = false;
+    };
+
+    enum class EActiveSelection : uint8_t {
+        WINDOW,
+        WORKSPACE,
     };
 
     void                      collectWindows();
@@ -133,13 +138,14 @@ class CCombinedOverview {
     PHLWINDOW                             initialFocusedWindow;
     PHLWORKSPACE                          initialFocusedWorkspace;
     PHLWINDOW                             dragWindow;
+    PHLWORKSPACE                          pendingWorkspaceSelection;
     Vector2D                              lastMousePosLocal;
     Vector2D                              pointerPosLocal;
     std::string                           filterQuery;
     int                                   selectedIndex           = -1;
     int                                   selectedWorkspaceIndex  = -1;
-    int                                   hoveredWorkspace        = -1;
     int                                   dropWorkspace           = -1;
+    EActiveSelection                      activeSelection         = EActiveSelection::WINDOW;
     double                                tapeScroll              = 0.0;
     bool                                  closing                 = false;
     bool                                  filterMode              = false;

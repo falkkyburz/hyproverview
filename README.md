@@ -67,6 +67,11 @@ Every input mode works on its own and in combination:
 ### Keyboard only
 
 - Open/close via a Lua binding, e.g. `hl.plugin.hyproverview.overview("toggle")`.
+- There is a single active selection at a time: either a workspace tile or a
+  window preview. Pointer hover, window navigation (keyboard or 3-finger
+  gesture), and workspace changes all move the active selection.
+- `Return`/`space` acts on the active selection: it focuses/closes on the
+  selected window, or switches to and closes on the selected workspace.
 - Arrow keys / WASD move the window grid selection.
 - `Ctrl+h` / `Ctrl+l` move the workspace tape selection and switch the monitor
   to that workspace; pressing it on the `+` placeholder creates a workspace.
@@ -85,7 +90,8 @@ Every input mode works on its own and in combination:
 - Two-finger scroll anywhere in the overview pans the workspace tape; scrolling
   never requires the pointer to be over the tape.
 - Two/three-finger horizontal swipe in the overview moves the workspace tape
-  selection and switches workspace.
+  selection and switches workspace. Swiping to another workspace makes that
+  workspace the active selection.
 - Tap a window tile to focus it; tap a workspace tile to switch workspace;
   tap-and-drag a window tile onto a workspace tile to move the window there;
   tap the `+` placeholder to create a workspace.
