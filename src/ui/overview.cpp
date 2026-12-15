@@ -22,6 +22,7 @@
 #include <hyprland/src/desktop/state/WindowState.hpp>
 #include <hyprland/src/desktop/view/LayerSurface.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/protocols/core/Compositor.hpp>
 #include <hyprland/src/event/EventBus.hpp>
 #include <hyprland/src/eventLoop/EventLoopManager.hpp>
 #include <hyprland/src/fullscreen/FullscreenController.hpp>
@@ -1145,7 +1146,15 @@ bool CCombinedOverview::hasOverlaySurface() const {
         return false;
     for (const auto& ref : MONITOR->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY]) {
         const auto LAYER = ref.lock();
-        if (LAYER && LAYER->mapped())
+        if (!LAYER || !LAYER->mapped())
+            continue;
+        const auto SURFACE = LAYER->wlSurface();
+        if (!SURFACE)
+            continue;
+        const auto RESOURCE = SURFACE->resource();
+        // Wait until the overlay has actually committed a visible buffer, otherwise
+        // suspending on the map event shows the live workspace for a frame.
+        if (RESOURCE && RESOURCE->m_current.texture)
             return true;
     }
     return false;
