@@ -12,6 +12,7 @@
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
+#include <hyprland/src/desktop/view/types/Geometric.hpp>
 #include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
 #include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
 #include <hyprland/src/helpers/math/Math.hpp>
@@ -339,7 +340,9 @@ void render_window_at_box(CRenderContext& ctx, PHLWINDOW window, PHLMONITOR moni
     if (!renderer)
         return;
 
-    const auto WINDOW_SIZE = window->sizeAnimation()->value();
+    auto WINDOW_SIZE = window->size(Desktop::View::IGeometric::GEOMETRIC_GOAL);
+    if (WINDOW_SIZE.x <= 1.0 || WINDOW_SIZE.y <= 1.0)
+        WINDOW_SIZE = window->sizeAnimation()->value();
     if (WINDOW_SIZE.x <= 0 || WINDOW_SIZE.y <= 0)
         return;
 

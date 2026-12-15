@@ -77,6 +77,15 @@ namespace {
         return window->metadata().initialAppID();
     }
 
+    Vector2D stableWindowSize(const PHLWINDOW& window) {
+        if (!window)
+            return {};
+        auto size = window->size(Desktop::View::IGeometric::GEOMETRIC_GOAL);
+        if (size.x <= 1.0 || size.y <= 1.0)
+            size = window->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
+        return size;
+    }
+
     bool previewableWindow(const PHLWINDOW& window) {
         if (!window || !window->mapped() || window->isHidden() || !window->m_workspace)
             return false;
@@ -481,7 +490,7 @@ void CCombinedOverview::updateGridLayout() {
     std::vector<Hypro::SSize> sizes;
     sizes.reserve(previews.size());
     for (const auto& preview : previews) {
-        const auto SIZE = preview.window->m_realSize->value();
+        const auto SIZE = stableWindowSize(preview.window);
         sizes.push_back({.w = SIZE.x, .h = SIZE.y});
     }
 
@@ -1191,7 +1200,7 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
     }
 
     if (drag.dragging() && dragWindow) {
-        const auto   WIN_SIZE = dragWindow->m_realSize->value();
+        const auto   WIN_SIZE = stableWindowSize(dragWindow);
         const double W = std::min(MONITOR->m_size.x * 0.24, std::max(120.0, WIN_SIZE.x * 0.5));
         const double H = W * std::max(0.1, WIN_SIZE.y / std::max(1.0, WIN_SIZE.x));
         CBox         ghostLocal{pointerPosLocal.x - W / 2.0, pointerPosLocal.y - H / 2.0, W, H};
