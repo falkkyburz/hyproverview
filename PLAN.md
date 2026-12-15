@@ -252,12 +252,12 @@ normal navigation mode (not filter mode). Update command parsing to refer to
 - Core modules, tests, plugin lifecycle, settings, dispatcher, Lua API,
   render hooks, combined overview controller, and input routing compile against
   the installed Hyprland f076bd91 headers.
-- **Low-GPU mode is active for now:** workspace tape tiles render schematic flat
-  window rectangles in `drawBackground` instead of calling
-  `render_workspace_at_box` for every workspace; the overview only schedules
-  frames while opening/closing or in response to events, rather than damaging
-  every frame after settling. `render_workspace_at_box` remains available for a
-  future cached/high-fidelity thumbnail mode.
+- **High-fidelity workspace thumbnails are now the default:** tape tiles call
+  `render_workspace_windows_at_box` (directly using Hyprland's scene-selection
+  render path in `WORKSPACE_WINDOWS` mode, scaled/clipped per tile) so actual
+  application windows show in thumbnails. `tape_live_previews = 0` keeps the
+  schematic low-GPU fallback. The overview remains event-driven once settled and
+  renders the monitor wallpaper background instead of the workspace behind it.
 - **Input accessibility:** keyboard (grid navigation, tape navigation,
   filtering, focus/bring/close), touchpad (3-finger up opens overview, scroll
   pans tape, horizontal swipe moves tape selection, tap/drag), touchscreen

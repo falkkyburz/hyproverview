@@ -1127,9 +1127,18 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
 
     Render::IHyprRenderer::addPassElement(ctx, makeUnique<CHyproPassElement>(false));
 
-    // Low-GPU mode: workspace tape tiles are schematic previews (flat window
-    // rectangles drawn in drawBackground), not nested live workspace renders.
-    // Only the selected window grid uses live window textures.
+    if (*PTAPELIVEPREVIEWS() != 0) {
+        // Higher-fidelity workspace thumbnails: render each workspace's actual
+        // windows (no activation, wallpaper clear, or shell layers) scaled into
+        // its tape tile. The settled overview stays event-driven.
+        for (const auto& tapeFrame : tapeFrames) {
+            if (tapeFrame.placeholder || tapeFrame.index >= workspaces.size())
+                continue;
+            const auto WORKSPACE = workspaces[tapeFrame.index].workspace;
+            if (WORKSPACE)
+                render_workspace_windows_at_box(ctx, MONITOR, WORKSPACE, NOW, tapeFrame.boxPx);
+        }
+    }
 
     for (const auto& tile : frameTiles) {
         if (!tile.window)
@@ -1176,7 +1185,7 @@ void CCombinedOverview::drawBackground(Render::CRenderContext& ctx) {
     const auto BORDER_COLOR = CHyprColor(static_cast<uint64_t>(*PBORDER()));
     const auto HOVER_COLOR  = CHyprColor(static_cast<uint64_t>(*PHOVERBORDER()));
 
-    const int  TAPE_BORDER         = std::max(1, BORDER);
+    const int  TAPE_BORDER         = BORDER;
     const auto TAPE_BG             = CHyprColor(static_cast<uint64_t>(*PTAPEBACKGROUND()));
     const auto TAPE_ACTIVE_BG      = CHyprColor(static_cast<uint64_t>(*PTAPEACTIVEBG()));
     const auto TAPE_PLACEHOLDER_BG = CHyprColor(static_cast<uint64_t>(*PTAPEPLACEHOLDER()));
@@ -1186,24 +1195,24 @@ void CCombinedOverview::drawBackground(Render::CRenderContext& ctx) {
     const auto TAPE_DROP_BG        = CHyprColor(static_cast<uint64_t>(*PTAPEDROPBG()));
 
     for (const auto& tape : tapeFrames) {
-        const auto& COLOR_BG     = tape.dropTarget ? TAPE_DROP_BG :
-            tape.placeholder                       ? TAPE_PLACEHOLDER_BG :
-            tape.active                            ? TAPE_ACTIVE_BG :
-                                                     TAPE_BG;
-        const auto& COLOR_BORDER = tape.dropTarget ? TAPE_DROP_BORDER :
-            tape.active || tape.hovered            ? TAPE_ACTIVE_BORDER :
-                                                     TAPE_BORDER_COLOR;
+        const auto&  COLOR_BG     = tape.dropTarget ? TAPE_DROP_BG :
+            tape.placeholder                        ? TAPE_PLACEHOLDER_BG :
+            tape.active                             ? TAPE_ACTIVE_BG :
+                                                      TAPE_BG;
+        const auto&  COLOR_BORDER = tape.dropTarget ? TAPE_DROP_BORDER :
+            tape.active || tape.hovered             ? TAPE_ACTIVE_BORDER :
+                                                      TAPE_BORDER_COLOR;
 
-        const int   ROUND = std::max(2, static_cast<int>(std::round(10.0 * MONITOR->m_scale)));
+        const double BORDER_PX = TAPE_BORDER * MONITOR->m_scale;
+        const int    ROUND     = std::max(2, static_cast<int>(std::round(10.0 * MONITOR->m_scale)));
         if (TAPE_BORDER > 0)
-            Render::GL::gl()->renderRect(ctx,
-                                         tape.boxPx.copy().expand(TAPE_BORDER * MONITOR->m_scale),
-                                         multiplyAlpha(COLOR_BORDER, VISIBLE),
-                                         {.damage = &FULL_DAMAGE, .round = ROUND + TAPE_BORDER});
+            Render::GL::gl()->renderRect(
+                ctx, tape.boxPx.copy().expand(BORDER_PX), multiplyAlpha(COLOR_BORDER, VISIBLE),
+                {.damage = &FULL_DAMAGE, .round = static_cast<int>(std::round(ROUND + BORDER_PX))});
         Render::GL::gl()->renderRect(ctx, tape.boxPx, multiplyAlpha(COLOR_BG, VISIBLE),
                                      {.damage = &FULL_DAMAGE, .round = ROUND});
 
-        if (tape.placeholder || tape.index >= workspaces.size())
+        if (*PTAPELIVEPREVIEWS() != 0 || tape.placeholder || tape.index >= workspaces.size())
             continue;
 
         const auto WORKSPACE = workspaces[tape.index].workspace;
@@ -1256,10 +1265,12 @@ void CCombinedOverview::drawBackground(Render::CRenderContext& ctx) {
     if (BORDER <= 0)
         return;
     for (const auto& tile : frameTiles) {
-        const auto& COLOR = tile.selected ? HOVER_COLOR : BORDER_COLOR;
-        Render::GL::gl()->renderRect(ctx, tile.tilePx.copy().expand(BORDER * MONITOR->m_scale),
-                                     multiplyAlpha(COLOR, VISIBLE),
-                                     {.damage = &FULL_DAMAGE, .round = BORDER * 2});
+        const auto&  COLOR     = tile.selected ? HOVER_COLOR : BORDER_COLOR;
+        const double BORDER_PX = BORDER * MONITOR->m_scale;
+        Render::GL::gl()->renderRect(
+            ctx, tile.tilePx.copy().expand(BORDER_PX), multiplyAlpha(COLOR, VISIBLE),
+            {.damage = &FULL_DAMAGE,
+             .round  = static_cast<int>(std::round(BORDER * 2.0 * MONITOR->m_scale))});
     }
 }
 

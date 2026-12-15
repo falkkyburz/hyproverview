@@ -2,20 +2,23 @@
 
 `hyproverview` is an experimental Hyprland plugin providing a combined overview:
 
-- a horizontal workspace tape along the top with low-GPU schematic workspace previews
+- a horizontal workspace tape along the top with live workspace application thumbnails
+  (or a low-GPU schematic fallback via `tape_live_previews = 0`)
 - a `hyprwinview`-style grid of all windows below it (live window textures rendered on demand)
 - type-to-filter, keyboard navigation, focus and bring-to-current-workspace
 - dragging a window tile onto a workspace tape tile moves the window to that
   workspace at workspace granularity, independent of the target layout
 - clicking a workspace tile switches the monitor to that workspace
 
-Current rendering is deliberately low-GPU: workspace tape tiles are schematic
-flat rectangles derived from window geometry instead of nested live workspace
-scene renders, and the overview is event-driven once its open/close animation
-settles (it does not force a refresh every frame). The overview background
-renders the monitor wallpaper/background layer surfaces (e.g. hyprpaper) instead
-of showing the workspace behind it; the configured `background` color is an
-optional translucent dim over that wallpaper. Window tiles use the scaled
+Workspace tape tiles render each workspace's actual application windows scaled
+into the thumbnail (`tape_live_previews = 1`, default). Set
+`tape_live_previews = 0` for a low-GPU schematic fallback using flat window
+rectangles. The overview is event-driven once its open/close animation settles
+(it does not force a refresh every frame). The overview background renders the
+monitor wallpaper/background layer surfaces (e.g. hyprpaper) instead of showing
+the workspace behind it; the configured `background` color is an optional
+translucent dim over that wallpaper. Border widths and corner radii are scaled by
+the monitor's scale factor. Window tiles use the scaled
 render hooks from `hyprwinview`. Higher-fidelity cached workspace thumbnails can
 be added later behind the same UI. The plugin is based on ideas and code from the
 abandoned Hyprland overview PR (#15898) and `hyprwinview`; see `licenses/`.
@@ -112,7 +115,7 @@ All settings live under `plugin.hyproverview` (Lua) / `plugin:hyproverview:*`:
   `tape_active_border_col`, `tape_active_background`, `tape_drop_border_col`,
   `tape_drop_background`, `tape_placeholder_col`, `tape_text_color`,
   `tape_text_size`
-- `show_new_workspace`, `tape_show_specials`, `drag_threshold`
+- `show_new_workspace`, `tape_show_specials`, `tape_live_previews`, `drag_threshold`
 - `gesture_open`, `gesture_open_fingers`, `gesture_open_distance`
 - `keys_left`, `keys_right`, `keys_up`, `keys_down`, `keys_default_action`,
   `keys_bring`, `keys_bring_replace`, `keys_close`, `keys_filter_toggle`,
@@ -142,5 +145,6 @@ hl.config({
 
 Cross-workspace dragging intentionally moves windows at workspace level and lets
 each layout decide placement. It does not map the pointer into scrolling/monocle
-layout geometry. Low-GPU mode is the current default behavior. Higher-fidelity cached workspace
-thumbnails are a later opt-in step described in `PLAN.md`.
+layout geometry. Live workspace thumbnails are enabled by default; schematic low-GPU mode is
+available with `tape_live_previews = 0`. Caching thumbnails in offscreen
+framebuffers is a later optimization described in `PLAN.md`.

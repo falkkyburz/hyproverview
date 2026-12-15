@@ -59,6 +59,10 @@ namespace {
     using render_monitor_background_t = void (*)(void* thisptr, CRenderContext& ctx,
                                                  PHLMONITOR monitor, const Time::steady_tp& time,
                                                  PHLWORKSPACE workspace, eSceneMode mode);
+    using render_all_clients_t = void (*)(void* thisptr, CRenderContext& ctx, PHLMONITOR monitor,
+                                          PHLWORKSPACE workspace, const Time::steady_tp& time,
+                                          eSceneMode mode, const Vector2D& translate,
+                                          const float& scale);
 
     CFunctionHook*         g_renderWorkspaceHook    = nullptr;
     CFunctionHook*         g_renderTextureHook      = nullptr;
@@ -403,6 +407,42 @@ void render_workspace_at_box(CRenderContext& ctx, PHLMONITOR monitor, PHLWORKSPA
         }
         monitor->m_activeWorkspace = previousActive;
     }
+}
+
+void render_workspace_windows_at_box(CRenderContext& ctx, PHLMONITOR monitor,
+                                     PHLWORKSPACE workspace, const Time::steady_tp& time,
+                                     CBox box) {
+    if (!monitor || !workspace || box.empty() || !Render::renderer())
+        return;
+    if (workspace->m_monitor != monitor || monitor->m_transformedSize.x <= 0)
+        return;
+
+    static void* fn = nullptr;
+    if (!fn) {
+        const auto MATCHES = HyprlandAPI::findFunctionsByName(
+            PHANDLE,
+            "_ZN6Render13IHyprRenderer28renderAllClientsForWorkspaceERNS_"
+            "14CRenderContextEN9Hyprutils6"
+            "Memory14CSharedPointerIN7Monitor8CMonitorEEENS5_"
+            "IN9Workspace12CHLWorkspaceEEERKNSt6chron"
+            "o10time_pointINSC_3_V212steady_clockENSC_8durationIlSt5ratioILl1ELl1000000000EEEEEENS_"
+            "10eSceneModeERKNS3_4Math8Vector2DERKf");
+        if (!MATCHES.empty())
+            fn = MATCHES[0].address;
+    }
+    if (!fn)
+        return;
+
+    const float WS_SCALE = box.w / monitor->m_transformedSize.x;
+    if (WS_SCALE <= 0.F)
+        return;
+    const Vector2D TRANSLATE = {box.x / WS_SCALE, box.y / WS_SCALE};
+    const CBox     CLIP      = CBox{box.pos(), box.size()}.round();
+
+    addOverviewRenderContext(ctx, true, CLIP);
+    ((render_all_clients_t)fn)(Render::renderer().get(), ctx, monitor, workspace, time,
+                               eSceneMode::WORKSPACE_WINDOWS, TRANSLATE, WS_SCALE);
+    addOverviewRenderContext(ctx, false);
 }
 
 void render_monitor_background(CRenderContext& ctx, PHLMONITOR monitor, const Time::steady_tp& time,

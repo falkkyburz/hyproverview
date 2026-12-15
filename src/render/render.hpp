@@ -24,6 +24,9 @@ void render_workspace_at_box(Render::CRenderContext& ctx, PHLMONITOR monitor,
 // Renders the monitor's wallpaper/background layers without workspace windows.
 void render_monitor_background(Render::CRenderContext& ctx, PHLMONITOR monitor,
                                const Time::steady_tp& time, PHLWORKSPACE workspace = nullptr);
+// Renders only a workspace's windows (no wallpaper/layers/clear), scaled into box.
+void render_workspace_windows_at_box(Render::CRenderContext& ctx, PHLMONITOR monitor,
+                                     PHLWORKSPACE workspace, const Time::steady_tp& time, CBox box);
 
 // Install all function hooks required for scaled rendering. Returns false and logs an
 // error if any required symbol is missing or fails to hook, cleaning up partial state.
