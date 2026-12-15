@@ -114,6 +114,7 @@ class CCombinedOverview {
     void                      applyDropTarget(const Hypro::SDropTarget& target);
     PHLWORKSPACE              createWorkspaceAfterLastNumbered();
     bool                      hasOverlaySurface() const;
+    bool                      hasOpaqueOverlaySurface() const;
     void                      refreshOverlaySuspension();
 
     std::vector<SWindowEntry> allWindows;
@@ -145,6 +146,7 @@ class CCombinedOverview {
     bool                                  filterDeleteHeld        = false;
     bool                                  cursorOverrideSet       = false;
     bool                                  overlaySuspended        = false;
+    bool                                  overlayOpaque           = false;
     bool                                  windowsDirty            = true;
     bool                                  workspacesDirty         = true;
     bool                                  draggingWorkspaceSwitch = false;

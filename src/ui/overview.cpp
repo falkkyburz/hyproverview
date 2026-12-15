@@ -1160,22 +1160,52 @@ bool CCombinedOverview::hasOverlaySurface() const {
     return false;
 }
 
+bool CCombinedOverview::hasOpaqueOverlaySurface() const {
+    const auto MONITOR = pMonitor.lock();
+    if (!MONITOR)
+        return false;
+    for (const auto& ref : MONITOR->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY]) {
+        const auto LAYER = ref.lock();
+        if (!LAYER || !LAYER->mapped())
+            continue;
+        const auto SURFACE = LAYER->wlSurface();
+        if (!SURFACE)
+            continue;
+        const auto RESOURCE = SURFACE->resource();
+        if (!RESOURCE || !RESOURCE->m_current.texture)
+            continue;
+        // Hyprland fades new layer surfaces in. Keep drawing the live overview
+        // underneath until the overlay is fully opaque, otherwise the workspace
+        // flashes through during the fade-in.
+        if (LAYER->alpha().getTotal() < 0.999F)
+            continue;
+        return true;
+    }
+    return false;
+}
+
 void CCombinedOverview::refreshOverlaySuspension() {
     const bool SUSPENDED = hasOverlaySurface();
-    if (SUSPENDED == overlaySuspended)
+    const bool OPAQUE    = SUSPENDED && hasOpaqueOverlaySurface();
+    if (SUSPENDED == overlaySuspended && OPAQUE == overlayOpaque)
         return;
 
-    overlaySuspended = SUSPENDED;
-    if (SUSPENDED) {
-        if (cursorOverrideSet) {
-            Pointer::Cursor::overrideController()->unsetOverride(
-                Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
-            cursorOverrideSet = false;
+    const bool INPUT_CHANGED = SUSPENDED != overlaySuspended;
+    overlaySuspended         = SUSPENDED;
+    overlayOpaque            = OPAQUE;
+
+    if (INPUT_CHANGED) {
+        if (SUSPENDED) {
+            if (cursorOverrideSet) {
+                Pointer::Cursor::overrideController()->unsetOverride(
+                    Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
+                cursorOverrideSet = false;
+            }
+        } else if (!closing && pMonitor) {
+            Pointer::Cursor::overrideController()->setOverride(
+                "left_ptr", Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
+            cursorOverrideSet = true;
         }
-    } else if (!closing && pMonitor) {
-        Pointer::Cursor::overrideController()->setOverride(
-            "left_ptr", Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
-        cursorOverrideSet = true;
     }
     damage();
 }
@@ -1187,8 +1217,13 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
     }
 
     refreshOverlaySuspension();
-    if (overlaySuspended)
+    if (overlayOpaque)
         return;
+    if (overlaySuspended) {
+        // Overlay is still fading in: keep driving the live overview on top of it
+        // until it becomes opaque, then hand the screen over to the overlay.
+        damage();
+    }
 
     const auto MONITOR = pMonitor.lock();
     if (!MONITOR)
