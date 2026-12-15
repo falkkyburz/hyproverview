@@ -34,6 +34,8 @@
 #include <hyprland/src/pointer/cursor/CursorShapeOverrideController.hpp>
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
+#include <hyprland/src/config/shared/complex/ComplexDataTypes.hpp>
+#include <hyprland/src/render/pass/BorderPassElement.hpp>
 #include <hyprland/src/render/pass/RectPassElement.hpp>
 #include <hyprland/src/render/pass/TexPassElement.hpp>
 #include <hyprland/src/state/workspace/State.hpp>
@@ -1092,6 +1094,7 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
 
     const double SCALE      = MONITOR->m_scale;
     const double VISIBLE    = animationVisibleAmount();
+    const int    BORDER     = static_cast<int>(std::max<Config::INTEGER>(0, *PBORDERSIZE()));
     const double BASE_SCALE = std::clamp<double>(*PANIMATIONSCALE(), 0.01, 1.0);
     const double TILE_SCALE = closing ? BASE_SCALE + (1.0 - BASE_SCALE) * VISIBLE : 1.0;
 
@@ -1157,6 +1160,36 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
         render_window_at_box(ctx, dragWindow, MONITOR, NOW, ghostGlobal, 0.85F);
     }
 
+    if (BORDER > 0) {
+        const int INNER_ROUND = std::max(
+            2, static_cast<int>(std::round(std::min(2.0 * BORDER, 10.0) * MONITOR->m_scale)));
+        const auto ADD_BORDER = [&](const CBox& box, const CHyprColor& color) {
+            CBorderPassElement::SBorderData border;
+            border.box        = box;
+            border.grad1      = Config::CGradientValueData(color);
+            border.borderSize = BORDER;
+            border.round      = INNER_ROUND;
+            border.a          = 1.F;
+            Render::IHyprRenderer::addPassElement(ctx, makeUnique<CBorderPassElement>(border));
+        };
+
+        const auto TAPE_NORMAL = CHyprColor(static_cast<uint64_t>(*PTAPEBORDER()));
+        const auto TAPE_ACTIVE = CHyprColor(static_cast<uint64_t>(*PTAPEACTIVEBORDER()));
+        const auto TAPE_DROP   = CHyprColor(static_cast<uint64_t>(*PTAPEDROPBORDER()));
+        for (const auto& tape : tapeFrames) {
+            const auto& COLOR = tape.dropTarget ? TAPE_DROP :
+                tape.active || tape.hovered     ? TAPE_ACTIVE :
+                                                  TAPE_NORMAL;
+            ADD_BORDER(tape.boxPx, multiplyAlpha(COLOR, VISIBLE));
+        }
+
+        const auto GRID_NORMAL = CHyprColor(static_cast<uint64_t>(*PBORDER()));
+        const auto GRID_HOVER  = CHyprColor(static_cast<uint64_t>(*PHOVERBORDER()));
+        for (const auto& tile : frameTiles)
+            ADD_BORDER(tile.tilePx,
+                       multiplyAlpha(tile.selected ? GRID_HOVER : GRID_NORMAL, VISIBLE));
+    }
+
     Render::IHyprRenderer::addPassElement(ctx, makeUnique<CHyproPassElement>(true));
 
     if (Render::renderer()->shouldRenderCursor())
@@ -1181,34 +1214,22 @@ void CCombinedOverview::drawBackground(Render::CRenderContext& ctx) {
         ctx, CBox{{0, 0}, MONITOR->m_transformedSize}, multiplyAlpha(BG, VISIBLE),
         {.damage = &FULL_DAMAGE, .blur = backgroundBlurEnabled(), .blurA = (float)VISIBLE});
 
-    const int  BORDER       = static_cast<int>(std::max<Config::INTEGER>(0, *PBORDERSIZE()));
-    const auto BORDER_COLOR = CHyprColor(static_cast<uint64_t>(*PBORDER()));
-    const auto HOVER_COLOR  = CHyprColor(static_cast<uint64_t>(*PHOVERBORDER()));
+    const int  BORDER = static_cast<int>(std::max<Config::INTEGER>(0, *PBORDERSIZE()));
 
     const int  TAPE_BORDER         = BORDER;
     const auto TAPE_BG             = CHyprColor(static_cast<uint64_t>(*PTAPEBACKGROUND()));
     const auto TAPE_ACTIVE_BG      = CHyprColor(static_cast<uint64_t>(*PTAPEACTIVEBG()));
     const auto TAPE_PLACEHOLDER_BG = CHyprColor(static_cast<uint64_t>(*PTAPEPLACEHOLDER()));
-    const auto TAPE_BORDER_COLOR   = CHyprColor(static_cast<uint64_t>(*PTAPEBORDER()));
-    const auto TAPE_ACTIVE_BORDER  = CHyprColor(static_cast<uint64_t>(*PTAPEACTIVEBORDER()));
-    const auto TAPE_DROP_BORDER    = CHyprColor(static_cast<uint64_t>(*PTAPEDROPBORDER()));
     const auto TAPE_DROP_BG        = CHyprColor(static_cast<uint64_t>(*PTAPEDROPBG()));
 
     for (const auto& tape : tapeFrames) {
-        const auto&  COLOR_BG     = tape.dropTarget ? TAPE_DROP_BG :
-            tape.placeholder                        ? TAPE_PLACEHOLDER_BG :
-            tape.active                             ? TAPE_ACTIVE_BG :
-                                                      TAPE_BG;
-        const auto&  COLOR_BORDER = tape.dropTarget ? TAPE_DROP_BORDER :
-            tape.active || tape.hovered             ? TAPE_ACTIVE_BORDER :
-                                                      TAPE_BORDER_COLOR;
-
-        const double BORDER_PX = TAPE_BORDER * MONITOR->m_scale;
-        const int    ROUND     = std::max(2, static_cast<int>(std::round(10.0 * MONITOR->m_scale)));
-        if (TAPE_BORDER > 0)
-            Render::GL::gl()->renderRect(
-                ctx, tape.boxPx.copy().expand(BORDER_PX), multiplyAlpha(COLOR_BORDER, VISIBLE),
-                {.damage = &FULL_DAMAGE, .round = static_cast<int>(std::round(ROUND + BORDER_PX))});
+        const auto&  COLOR_BG      = tape.dropTarget ? TAPE_DROP_BG :
+            tape.placeholder                         ? TAPE_PLACEHOLDER_BG :
+            tape.active                              ? TAPE_ACTIVE_BG :
+                                                       TAPE_BG;
+        const double ROUND_LOGICAL = TAPE_BORDER > 0 ? std::min(10.0, 2.0 * TAPE_BORDER) : 10.0;
+        const int    ROUND =
+            std::max(2, static_cast<int>(std::round(ROUND_LOGICAL * MONITOR->m_scale)));
         Render::GL::gl()->renderRect(ctx, tape.boxPx, multiplyAlpha(COLOR_BG, VISIBLE),
                                      {.damage = &FULL_DAMAGE, .round = ROUND});
 
@@ -1260,17 +1281,6 @@ void CCombinedOverview::drawBackground(Render::CRenderContext& ctx) {
                 {.damage = &FULL_DAMAGE,
                  .round  = static_cast<float>(std::max(1.0, 2.0 * MONITOR->m_scale))});
         }
-    }
-
-    if (BORDER <= 0)
-        return;
-    for (const auto& tile : frameTiles) {
-        const auto&  COLOR     = tile.selected ? HOVER_COLOR : BORDER_COLOR;
-        const double BORDER_PX = BORDER * MONITOR->m_scale;
-        Render::GL::gl()->renderRect(
-            ctx, tile.tilePx.copy().expand(BORDER_PX), multiplyAlpha(COLOR, VISIBLE),
-            {.damage = &FULL_DAMAGE,
-             .round  = static_cast<int>(std::round(BORDER * 2.0 * MONITOR->m_scale))});
     }
 }
 

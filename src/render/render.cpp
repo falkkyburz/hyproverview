@@ -1,5 +1,7 @@
 #include "render.hpp"
 
+#include <dlfcn.h>
+
 #include <cmath>
 #include <optional>
 #include <utility>
@@ -288,15 +290,30 @@ namespace {
         g_workspaceRenderFilter = nullptr;
     }
 
+    void* resolveSymbol(const std::string& signature) {
+        // Prefer the dynamic symbol table directly: Hyprland's findFunctionsByName
+        // canonicalizes /proc/self/exe, which fails for long-lived sessions whose
+        // executable was replaced by an update while the compositor kept running.
+        if (void* sym = dlsym(RTLD_DEFAULT, signature.c_str()))
+            return sym;
+
+        try {
+            const auto MATCHES = HyprlandAPI::findFunctionsByName(PHANDLE, signature);
+            if (!MATCHES.empty())
+                return MATCHES[0].address;
+        } catch (...) { ; }
+        return nullptr;
+    }
+
     bool hookSymbol(const char* label, const char* signature, void* destination,
                     CFunctionHook*& hook) {
-        const auto MATCHES = HyprlandAPI::findFunctionsByName(PHANDLE, signature);
-        if (MATCHES.empty()) {
+        void* const ADDRESS = resolveSymbol(signature);
+        if (!ADDRESS) {
             LOG(Log::ERR, "[hyproverview] required render symbol not found: {}", label);
             return false;
         }
 
-        hook = HyprlandAPI::createFunctionHook(PHANDLE, MATCHES[0].address, destination);
+        hook = HyprlandAPI::createFunctionHook(PHANDLE, ADDRESS, destination);
         if (!hook) {
             LOG(Log::ERR, "[hyproverview] failed to create render hook: {}", label);
             return false;
@@ -308,8 +325,7 @@ namespace {
             return false;
         }
 
-        LOG(Log::DEBUG, "[hyproverview] installed render hook {} ({})", label,
-            MATCHES[0].signature);
+        LOG(Log::DEBUG, "[hyproverview] installed render hook {} ({})", label, signature);
         return true;
     }
 }
@@ -418,18 +434,14 @@ void render_workspace_windows_at_box(CRenderContext& ctx, PHLMONITOR monitor,
         return;
 
     static void* fn = nullptr;
-    if (!fn) {
-        const auto MATCHES = HyprlandAPI::findFunctionsByName(
-            PHANDLE,
+    if (!fn)
+        fn = resolveSymbol(
             "_ZN6Render13IHyprRenderer28renderAllClientsForWorkspaceERNS_"
             "14CRenderContextEN9Hyprutils6"
             "Memory14CSharedPointerIN7Monitor8CMonitorEEENS5_"
             "IN9Workspace12CHLWorkspaceEEERKNSt6chron"
             "o10time_pointINSC_3_V212steady_clockENSC_8durationIlSt5ratioILl1ELl1000000000EEEEEENS_"
             "10eSceneModeERKNS3_4Math8Vector2DERKf");
-        if (!MATCHES.empty())
-            fn = MATCHES[0].address;
-    }
     if (!fn)
         return;
 
@@ -451,16 +463,12 @@ void render_monitor_background(CRenderContext& ctx, PHLMONITOR monitor, const Ti
         return;
 
     static void* fn = nullptr;
-    if (!fn) {
-        const auto MATCHES = HyprlandAPI::findFunctionsByName(
-            PHANDLE,
+    if (!fn)
+        fn = resolveSymbol(
             "_ZN6Render13IHyprRenderer23renderMonitorBackgroundERNS_14CRenderContextEN9Hyprutils6"
             "Memory14CSharedPointerIN7Monitor8CMonitorEEERKNSt6chrono10time_pointINS9_3_V212steady_"
             "clockENS9_8durationIlSt5ratioILl1ELl1000000000EEEEEENS5_IN9Workspace12CHLWorkspaceEEE"
             "NS_10eSceneModeE");
-        if (!MATCHES.empty())
-            fn = MATCHES[0].address;
-    }
     if (!fn)
         return;
 
@@ -474,17 +482,15 @@ bool initializeRenderHooks() {
 
     releaseHooks();
 
-    const auto RENDER_WINDOW_MATCHES = HyprlandAPI::findFunctionsByName(
-        PHANDLE,
+    g_renderWindow = resolveSymbol(
         "_ZN6Render13IHyprRenderer12renderWindowERNS_14CRenderContextEN9Hyprutils6Memory14CSharedPo"
         "interIN7Desktop4View7CWindowEEENS5_IN7Monitor8CMonitorEEERKNS_25SWindowRenderPresentationE"
         "RKNSt6chrono10time_pointINSG_3_V212steady_clockENSG_8durationIlSt5ratioILl1ELl1000000000EE"
         "EEEEbNS_15eRenderPassModeEbb");
-    if (RENDER_WINDOW_MATCHES.empty()) {
+    if (!g_renderWindow) {
         LOG(Log::ERR, "[hyproverview] required render symbol not found: renderWindow");
         return false;
     }
-    g_renderWindow = RENDER_WINDOW_MATCHES[0].address;
 
     // renderWorkspace is overloaded; hook the monitor/geometry variant.
     const bool OK_WS = hookSymbol(
@@ -544,14 +550,8 @@ bool initializeRenderHooks() {
         return false;
     }
 
-    const auto SOLITARY_MATCHES = HyprlandAPI::findFunctionsByName(PHANDLE, "isSolitaryBlocked");
-    if (SOLITARY_MATCHES.empty()) {
-        LOG(Log::ERR, "[hyproverview] required render symbol not found: isSolitaryBlocked");
-        releaseHooks();
-        return false;
-    }
-    if (!hookSymbol("isSolitaryBlocked", "isSolitaryBlocked", (void*)&hookIsSolitaryBlocked,
-                    g_isSolitaryBlockedHook)) {
+    if (!hookSymbol("isSolitaryBlocked", "_ZN7Monitor8CMonitor17isSolitaryBlockedEb",
+                    (void*)&hookIsSolitaryBlocked, g_isSolitaryBlockedHook)) {
         releaseHooks();
         return false;
     }
