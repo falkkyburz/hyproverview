@@ -10,7 +10,12 @@ Build a Hyprland plugin named `hyproverview` with one combined overview mode:
 - clicking a workspace tile switches that monitor to the workspace
 
 The abandoned upstream PR (#15898 `overview: add overview`) and the sibling
-`~/dev/hyprwinview` plugin are the reference implementations. A copy of the PR
+`~/dev/hyprwinview` plugin are the reference implementations. The installed
+Hyprland headers are commit `f076bd91` (newer than the local ~/dev/Hyprland
+checkout), and `~/dev/hyprwinview-hyprpm` contains the already-adapted version of
+hyprwinview for those headers — prefer it for runtime API paths such as
+`EventLoop::mgr()`, `Input::mgr()`, `Render::renderer()`, `Render::GL::gl()`,
+`State::Workspace::state()`, and `Pointer::Cursor::overrideController()`. A copy of the PR
 tree is kept at `/tmp/opencode/hyproverview-pr-ref` during development.
 
 ## Deliberate scope decisions
