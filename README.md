@@ -136,7 +136,7 @@ hl.config({
         hyproverview = {
             gap_size = 20,
             margin = 40,
-            tape_height = 96,
+            tape_height = 120,
             show_new_workspace = 1,
         },
     },

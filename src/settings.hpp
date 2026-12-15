@@ -17,7 +17,7 @@
     X(CIntValue, INTEGER, PTAPEGAP, "tape_gap", "gap between workspace tape tiles", 12)            \
     X(CIntValue, INTEGER, PTAPEMARGIN, "tape_margin", "horizontal margin of the workspace tape",   \
       24)                                                                                          \
-    X(CIntValue, INTEGER, PTAPEHEIGHT, "tape_height", "workspace tape tile height", 96)            \
+    X(CIntValue, INTEGER, PTAPEHEIGHT, "tape_height", "workspace tape tile height", 120)            \
     X(CColorValue, INTEGER, PTAPEBACKGROUND, "tape_background", "workspace tape tile background",  \
       0xCC1A1A22)                                                                                  \
     X(CColorValue, INTEGER, PTAPEBORDER, "tape_border_col", "workspace tape tile border",          \
