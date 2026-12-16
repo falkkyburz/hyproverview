@@ -13,8 +13,8 @@
 - clicking a workspace tile closes the overview and switches its owning monitor to that workspace
 - clicking a window tile closes the overview, switches to that window's workspace, and focuses the window
 
-The overview opens on the focused monitor and includes windows and workspaces
-from all monitors. Live thumbnails fit each source monitor's aspect ratio into
+The overview opens on the focused monitor and by default includes windows and
+workspaces from all monitors. Live thumbnails fit each source monitor's aspect ratio into
 the tape. Only visible tiles are rendered. The grid chooses the row and column
 counts that give the largest total preview area for the current window shapes.
 
@@ -97,7 +97,8 @@ Every input mode works on its own and in combination:
 - Arrow keys / WASD move the window grid selection when the grid has focus.
 - Hold a navigation key or Backspace to repeat using the keyboard's Hyprland
   `repeat_delay` and `repeat_rate`. A rate of zero disables repeat. Holding
-  workspace-right stops before `+`; press it separately to create a workspace.
+  workspace-right stops before `+` when wrapping is off. With wrapping on,
+  direct workspace switching cycles through existing workspaces only.
 - `Ctrl+h` / `Ctrl+l` move the workspace tape selection and switch the monitor
   to that workspace; pressing it on the `+` placeholder creates a workspace.
 - `Return`/`space`/`g`/`f` focus the selected window; `b` brings it to the
@@ -145,12 +146,18 @@ All settings live under `plugin.hyproverview` (Lua) / `plugin:hyproverview:*`.
 The [settings registry](src/settings.hpp) lists every default. Check a live value
 with `hyprctl getoption plugin:hyproverview:window_order`.
 
-### Ordering and opening selection
+### Scope, ordering and opening selection
+
+`monitor_scope = "all"` includes every monitor (default). `"current"` restricts
+both the window grid and the workspace tape to the monitor where the overview
+opened. The `other-workspaces` option still excludes that monitor's current
+workspace from the grid.
 
 | `window_order` | Tile order | `initial_selection = "auto"` |
 | --- | --- | --- |
 | `natural` (default) | Hyprland window list | Under the pointer, otherwise first |
 | `app` or `application` | First-seen application groups, stable within each group | Under the pointer, otherwise first |
+| `workspace` | Tape order: numbered workspaces first, then names; preserves order within each workspace | Under the pointer, otherwise first |
 | `mru` | Most recently focused first, across workspaces and monitors | Previous eligible window |
 
 MRU takes a snapshot of Hyprland's focus history when the overview opens.
@@ -163,7 +170,13 @@ Set `initial_selection` independently to `pointer`, `first`, `current` or
 window isn't available, the first preview is selected. For example, with `mru`
 and `auto`, opening and pressing Return switches to the previous window.
 
-### Keyboard bindings
+### Navigation and keyboard bindings
+
+`navigation_wrap = 0` stops at the edges. Set it to `1` to wrap left/right
+within each grid row and up/down between the first and last rows. Short rows
+use the nearest available tile. On the tape, Tab then Left/Right cycles through
+all tiles including `+`. Direct workspace switching skips `+` when wrapping
+so a held key can't create new workspaces.
 
 Use comma-separated `keys_*` settings or override individual sets with
 `configure`. Lua overrides take precedence. An empty array unbinds a set.
@@ -214,6 +227,13 @@ Hyprland's keyboard settings.
   `window_text_color`, `window_text_backplate_col`, `window_text_padding`
 - `animation_in_ms`, `animation_out_ms`, `animation_scale`
 
+| `animation` | Opening and closing behavior |
+| --- | --- |
+| `none` | Immediate, ignoring durations |
+| `fade` | Fade without moving previews |
+| `fade_scale` (default) | Fade and scale around each tile's center using `animation_scale` |
+| `workspace_zoom` | Local windows move between their desktop positions and grid tiles. Other windows travel from their workspace thumbnails or the nearest tape edge. |
+
 Example:
 
 ```lua
@@ -222,6 +242,9 @@ hl.config({
         hyproverview = {
             window_order = "mru",
             initial_selection = "auto",
+            monitor_scope = "all",
+            navigation_wrap = 1,
+            animation = "workspace_zoom",
             gap_size = 20,
             margin = 40,
             tape_height = 120,

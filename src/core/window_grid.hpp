@@ -26,8 +26,11 @@ namespace Hypro {
                                          const SWindowGridOptions& options = {});
     std::pair<int, int> windowGridVisualCell(int index, int cols);
     int                 windowGridIndexForVisualCell(int row, int col, int cols, int count);
-    int windowGridMoveSelection(int selectedIndex, int cols, int count, int dx, int dy);
+    int  windowGridMoveSelection(int selectedIndex, int cols, int count, int dx, int dy,
+                                 bool wrap = false);
     int windowGridIndexAt(const SWindowGridLayout& layout, SPoint point);
+    SBox workspaceZoomBox(SBox tile, SBox window, SBox sourceMonitor, SBox viewport,
+                          double progress);
 
     std::vector<std::string> queryTokens(const std::string& query);
     bool matchesQuery(const std::string& searchableLower, const std::vector<std::string>& tokens);

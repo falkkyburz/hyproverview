@@ -447,8 +447,7 @@ void render_workspace_at_box(CRenderContext& ctx, PHLMONITOR monitor, PHLWORKSPA
 }
 
 static void render_monitor_wallpaper_at_box(CRenderContext& ctx, PHLMONITOR monitor,
-                                            const Time::steady_tp& time, const CBox& box) {
-    (void)time;
+                                            const CBox& box, float alpha) {
     if (!monitor || box.empty())
         return;
 
@@ -467,14 +466,14 @@ static void render_monitor_wallpaper_at_box(CRenderContext& ctx, PHLMONITOR moni
         data.tex     = RESOURCE->m_current.texture;
         data.box     = box;
         data.clipBox = box;
-        data.a       = 1.F;
+        data.a       = alpha;
         IHyprRenderer::addPassElement(ctx, makeUnique<CTexPassElement>(std::move(data)));
     }
 }
 
 void render_workspace_windows_at_box(CRenderContext& ctx, PHLMONITOR monitor,
-                                     PHLWORKSPACE workspace, const Time::steady_tp& time,
-                                     CBox box) {
+                                     PHLWORKSPACE workspace, const Time::steady_tp& time, CBox box,
+                                     float alpha) {
     if (!monitor || !workspace || box.empty() || !Render::renderer())
         return;
     const auto SOURCE = workspace->m_monitor.lock();
@@ -487,7 +486,7 @@ void render_workspace_windows_at_box(CRenderContext& ctx, PHLMONITOR monitor,
     box                = CBox{box.pos() + (box.size() - size) / 2.0, size};
     // Draw the monitor's wallpaper/background layer scaled into the thumbnail first,
     // so empty workspaces (and uncovered areas) show wallpaper instead of transparency.
-    render_monitor_wallpaper_at_box(ctx, SOURCE, time, box);
+    render_monitor_wallpaper_at_box(ctx, SOURCE, box, alpha);
 
     // Compose the thumbnail from each window's goal geometry instead of rendering
     // the live workspace scene, so layout animations do not make thumbnails flicker.
@@ -524,7 +523,7 @@ void render_workspace_windows_at_box(CRenderContext& ctx, PHLMONITOR monitor,
 
             const CBox targetLogical =
                 targetPx.copy().scale(1.0 / monitor->m_scale).translate(monitor->m_position);
-            render_window_at_box(ctx, window, monitor, time, targetLogical, 1.F, box);
+            render_window_at_box(ctx, window, monitor, time, targetLogical, alpha, box);
         }
     };
 

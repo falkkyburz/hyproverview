@@ -170,9 +170,7 @@ void CCombinedOverview::runRepeatableAction(EKeyAction action, bool repeated) {
         case EKeyAction::RIGHT: {
             const int delta = action == EKeyAction::LEFT ? -1 : 1;
             if (activeSelection == EActiveSelection::WORKSPACE || previews.empty())
-                selectWorkspace(Hypro::moveWorkspaceTapeSelection(selectedWorkspaceIndex,
-                                                                  (int)workspaces.size(), delta),
-                                false);
+                moveWorkspaceSelection(delta, false);
             else
                 moveSelection(delta, 0);
             break;
@@ -182,7 +180,8 @@ void CCombinedOverview::runRepeatableAction(EKeyAction action, bool repeated) {
         case EKeyAction::WORKSPACE_LEFT: moveWorkspaceSelection(-1); break;
         case EKeyAction::WORKSPACE_RIGHT:
             // Holding the shortcut must not create an endless series of workspaces.
-            if (repeated && !workspaces.empty() && workspaces.back().item.placeholder &&
+            if (repeated && !navigationWrap && !workspaces.empty() &&
+                workspaces.back().item.placeholder &&
                 selectedWorkspaceIndex + 1 >= (int)workspaces.size() - 1)
                 stopKeyRepeat();
             else

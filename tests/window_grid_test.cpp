@@ -233,6 +233,36 @@ namespace {
                "zero columns did not map as one column");
     }
 
+    void testWorkspaceZoom() {
+        const SBox monitor{-1920, 300, 1920, 1080};
+        const SBox window{-1440, 570, 960, 540};
+        const SBox tile{300, 400, 480, 270};
+        expect(boxNear(workspaceZoomBox(tile, window, monitor, {0, 0, 1920, 1080}, 0),
+                       {480, 270, 960, 540}),
+               "zoom did not start at monitor-local window position");
+        const SBox thumbnail{20, 30, 192, 108};
+        expect(boxNear(workspaceZoomBox(tile, window, monitor, thumbnail, 0), {68, 57, 96, 54}),
+               "foreign workspace zoom missed its thumbnail");
+        expect(boxNear(workspaceZoomBox(tile, window, monitor, thumbnail, 0.5),
+                       {184, 228.5, 288, 162}),
+               "zoom midpoint distorted the preview");
+        expect(boxNear(workspaceZoomBox(tile, window, monitor, thumbnail, 1), tile),
+               "zoom did not settle at the grid tile");
+        expect(boxNear(workspaceZoomBox(tile, window, {}, thumbnail, 0), tile),
+               "lost monitor did not fall back to grid");
+    }
+
+    void testWrappedSelection() {
+        expect(windowGridMoveSelection(0, 4, 10, -1, 0, true) == 3, "wrap left");
+        expect(windowGridMoveSelection(4, 4, 10, 1, 0, true) == 7, "wrap reversed row");
+        expect(windowGridMoveSelection(8, 4, 10, -1, 0, true) == 9, "wrap short row");
+        expect(windowGridMoveSelection(5, 4, 6, -1, 0, true) == 4, "wrap reversed short row");
+        expect(windowGridMoveSelection(0, 4, 10, 0, -1, true) == 8, "wrap up to nearest tile");
+        expect(windowGridMoveSelection(9, 4, 10, 0, 1, true) == 2, "wrap down from centered row");
+        expect(windowGridMoveSelection(0, 1, 1, 0, -1, true) == 0, "single window wrap");
+        expect(windowGridMoveSelection(0, 1, 0, 0, 1, true) == -1, "empty grid wrap");
+    }
+
     void testSelectionMovement() {
         // 3 cols, 6 windows: row 0 is [0,1,2], row 1 is [5,4,3] visually.
         expect(windowGridMoveSelection(0, 3, 6, 1, 0) == 1, "move right from 0 failed");
@@ -356,6 +386,8 @@ int main() {
     testLayoutDegenerateInputs();
     testSerpentineMapping();
     testSelectionMovement();
+    testWrappedSelection();
+    testWorkspaceZoom();
     testHitTesting();
     testQueryFiltering();
     testStableGrouping();

@@ -42,7 +42,7 @@ class CCombinedOverview {
                         bool replaceInitialSelection = false);
     void          activateSelection(bool bring = false, bool replaceInitial = false);
     void          moveSelection(int dx, int dy);
-    void          moveWorkspaceSelection(int delta);
+    void          moveWorkspaceSelection(int delta, bool switchWorkspace = true);
     void          selectWorkspace(int index, bool switchWorkspace);
     void          selectAt(const Vector2D& globalPos);
     void          pointerPress(const Vector2D& globalPos, uint32_t button);
@@ -122,6 +122,9 @@ class CCombinedOverview {
 
     Hypro::CMruOrder                      mruOrder;
     std::string                           windowOrder;
+    bool                                  currentMonitorOnly = false;
+    bool                                  navigationWrap     = false;
+    std::string                           animationStyle;
     std::vector<SWindowEntry>             allWindows;
     std::vector<SWindowEntry>             previews;
     std::vector<SWorkspaceEntry>          workspaces;

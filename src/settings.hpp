@@ -12,7 +12,10 @@
     X(CColorValue, INTEGER, PHOVERBORDER, "hover_border_col", "selected window tile border color", \
       0xEE66CCFF)                                                                                  \
     X(CIntValue, INTEGER, PBORDERSIZE, "border_size", "window tile border size", 3)                \
-    X(CStringValue, STRING, PWINDOWORDER, "window_order", "window order: natural, app or mru",     \
+    X(CStringValue, STRING, PMONITORSCOPE, "monitor_scope", "monitors to include: all or current", \
+      "all")                                                                                       \
+    X(CIntValue, INTEGER, PNAVIGATIONWRAP, "navigation_wrap", "wrap grid and tape navigation", 0)  \
+    X(CStringValue, STRING, PWINDOWORDER, "window_order", "order: natural, app, workspace or mru", \
       "natural")                                                                                   \
     X(CStringValue, STRING, PINITIALSELECTION, "initial_selection",                                \
       "opening selection: auto, pointer, first, current or previous", "auto")                      \
@@ -92,6 +95,8 @@
     X(CColorValue, INTEGER, PWINDOWTEXTBACKPLATE, "window_text_backplate_col",                     \
       "window text backplate color", 0x99000000)                                                   \
     X(CIntValue, INTEGER, PWINDOWTEXTPADDING, "window_text_padding", "window text padding", 6)     \
+    X(CStringValue, STRING, PANIMATION, "animation", "none, fade, fade_scale or workspace_zoom",   \
+      "fade_scale")                                                                                \
     X(CIntValue, INTEGER, PANIMATIONINMS, "animation_in_ms",                                       \
       "overview open animation duration in milliseconds", 180)                                     \
     X(CIntValue, INTEGER, PANIMATIONOUTMS, "animation_out_ms",                                     \

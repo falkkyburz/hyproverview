@@ -9,6 +9,7 @@
 #include <optional>
 #include <ranges>
 #include <string>
+#include <unordered_map>
 #include <utility>
 
 #define private   public
@@ -142,6 +143,18 @@ namespace {
     bool workspaceIsSpecial(const PHLWORKSPACE& workspace) {
         return workspace && workspace->type() == Workspace::eWorkspaceType::SPECIAL;
     }
+
+    bool workspaceBefore(const PHLWORKSPACE& lhs, const PHLWORKSPACE& rhs) {
+        if (lhs == rhs)
+            return false;
+        const auto left  = lhs->numberedID();
+        const auto right = rhs->numberedID();
+        if (left && right)
+            return *left < *right;
+        if (left || right)
+            return left.has_value();
+        return lhs->addressableName() < rhs->addressableName();
+    }
 }
 
 CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
@@ -155,6 +168,9 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
         (pMonitor ? pMonitor->m_activeWorkspace : nullptr);
 
     windowOrder  = trimmedLower(configStringOr(PWINDOWORDER(), "natural"));
+    currentMonitorOnly = trimmedLower(configStringOr(PMONITORSCOPE(), "all")) == "current";
+    navigationWrap     = *PNAVIGATIONWRAP() != 0;
+    animationStyle     = trimmedLower(configStringOr(PANIMATION(), "fade_scale"));
     auto initial = trimmedLower(configStringOr(PINITIALSELECTION(), "auto"));
     if (initial == "auto")
         initial = windowOrder == "mru" ? "previous" : "pointer";
@@ -338,8 +354,11 @@ void CCombinedOverview::collectWindows() {
     allWindows.clear();
 
     const auto CURRENT_WORKSPACE = pMonitor ? pMonitor->m_activeWorkspace : nullptr;
+    const auto monitor           = pMonitor.lock();
     for (const auto& window : Desktop::windowState()->windows()) {
         if (!previewableWindow(window))
+            continue;
+        if (currentMonitorOnly && window->m_workspace->m_monitor.lock() != monitor)
             continue;
         if (!options.includeCurrentWorkspace && CURRENT_WORKSPACE &&
             window->m_workspace == CURRENT_WORKSPACE)
@@ -349,7 +368,12 @@ void CCombinedOverview::collectWindows() {
 
     const auto&              ORDER = windowOrder;
     std::vector<std::size_t> indices;
-    if (ORDER == "mru") {
+    if (ORDER == "workspace") {
+        std::stable_sort(
+            allWindows.begin(), allWindows.end(), [](const auto& lhs, const auto& rhs) {
+                return workspaceBefore(lhs.window->m_workspace, rhs.window->m_workspace);
+            });
+    } else if (ORDER == "mru") {
         std::vector<uint64_t> ids;
         ids.reserve(allWindows.size());
         for (const auto& entry : allWindows)
@@ -423,22 +447,14 @@ void CCombinedOverview::collectWorkspaces() {
     for (PHLWORKSPACE workspace : State::Workspace::state()->workspacesCopy()) {
         if (!workspace)
             continue;
+        if (currentMonitorOnly && workspace->m_monitor.lock() != MONITOR)
+            continue;
         if (workspaceIsSpecial(workspace) && *PTAPESHOWSPECIALS() == 0)
             continue;
         list.push_back(workspace);
     }
 
-    std::sort(list.begin(), list.end(), [](const PHLWORKSPACE& lhs, const PHLWORKSPACE& rhs) {
-        const auto LID = lhs->numberedID();
-        const auto RID = rhs->numberedID();
-        if (LID && RID)
-            return *LID < *RID;
-        if (LID)
-            return true;
-        if (RID)
-            return false;
-        return lhs->addressableName() < rhs->addressableName();
-    });
+    std::sort(list.begin(), list.end(), workspaceBefore);
 
     workspaces.clear();
     workspaces.reserve(list.size() + 1);
@@ -917,8 +933,8 @@ void CCombinedOverview::moveSelection(int dx, int dy) {
     if (previews.empty())
         return;
 
-    const int  NEXT    = Hypro::windowGridMoveSelection(selectedIndex, std::max(1, gridLayout.cols),
-                                                        (int)previews.size(), dx, dy);
+    const int  NEXT = Hypro::windowGridMoveSelection(selectedIndex, std::max(1, gridLayout.cols),
+                                                     (int)previews.size(), dx, dy, navigationWrap);
     const bool CHANGED = activeSelection != EActiveSelection::WINDOW || NEXT != selectedIndex;
     activeSelection    = EActiveSelection::WINDOW;
     selectedIndex      = NEXT;
@@ -926,13 +942,18 @@ void CCombinedOverview::moveSelection(int dx, int dy) {
         damage();
 }
 
-void CCombinedOverview::moveWorkspaceSelection(int delta) {
+void CCombinedOverview::moveWorkspaceSelection(int delta, bool switchWorkspace) {
     if (workspaces.empty())
         return;
-    const int NEXT = Hypro::moveWorkspaceTapeSelection(selectedWorkspaceIndex,
-                                                       (int)workspaces.size(), delta, false);
-    if (NEXT != selectedWorkspaceIndex || activeSelection != EActiveSelection::WORKSPACE)
-        selectWorkspace(NEXT, true);
+    // Cycling through workspaces must never create one. Browsing can still
+    // highlight the placeholder for an explicit Return or click.
+    int count = static_cast<int>(workspaces.size());
+    if (navigationWrap && switchWorkspace && workspaces.back().item.placeholder)
+        --count;
+    const int current = selectedWorkspaceIndex >= count ? -1 : selectedWorkspaceIndex;
+    const int next    = Hypro::moveWorkspaceTapeSelection(current, count, delta, navigationWrap);
+    if (next != selectedWorkspaceIndex || activeSelection != EActiveSelection::WORKSPACE)
+        selectWorkspace(next, switchWorkspace);
 }
 
 void CCombinedOverview::selectWorkspace(int index, bool switchWorkspace) {
@@ -1146,7 +1167,7 @@ void CCombinedOverview::focusWindow(const PHLWINDOW& window, bool bring, bool re
 double CCombinedOverview::animationVisibleAmount() const {
     const Config::INTEGER DURATION_MS = closing ? std::max<Config::INTEGER>(0, *PANIMATIONOUTMS()) :
                                                   std::max<Config::INTEGER>(0, *PANIMATIONINMS());
-    if (DURATION_MS <= 0)
+    if (animationStyle == "none" || DURATION_MS <= 0)
         return closing ? 0.0 : 1.0;
 
     const auto ELAPSED_MS =
@@ -1159,7 +1180,7 @@ bool CCombinedOverview::animationComplete() const {
     if (!closing)
         return false;
     const auto DURATION_MS = std::max<Config::INTEGER>(0, *PANIMATIONOUTMS());
-    if (DURATION_MS <= 0)
+    if (animationStyle == "none" || DURATION_MS <= 0)
         return true;
     const auto ELAPSED_MS =
         std::chrono::duration<double, std::milli>(Time::steadyNow() - animationStartedAt).count();
@@ -1336,7 +1357,19 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
     const double VISIBLE    = animationVisibleAmount();
     const int    BORDER     = static_cast<int>(std::max<Config::INTEGER>(0, *PBORDERSIZE()));
     const double BASE_SCALE = std::clamp<double>(*PANIMATIONSCALE(), 0.01, 1.0);
-    const double TILE_SCALE = closing ? BASE_SCALE + (1.0 - BASE_SCALE) * VISIBLE : 1.0;
+    const bool   zoom       = animationStyle == "workspace_zoom" && VISIBLE < 1.0;
+    std::unordered_map<const Workspace::CHLWorkspace*, Hypro::SBox> zoomViewports;
+    if (zoom) {
+        // Other workspaces emerge from their thumbnails. Limit off-screen
+        // origins to the nearest edge even when the tape is very long.
+        for (size_t i = 0; i < workspaces.size() && i < tapeLayout.tiles.size(); ++i) {
+            if (!workspaces[i].workspace)
+                continue;
+            auto viewport = tapeLayout.tiles[i];
+            viewport.x    = std::clamp(viewport.x, -viewport.w, MONITOR->m_size.x);
+            zoomViewports.emplace(workspaces[i].workspace.get(), viewport);
+        }
+    }
 
     frameTiles.clear();
     frameTiles.reserve(previews.size());
@@ -1344,12 +1377,34 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
         if (!previewableWindow(previews[i].window))
             continue;
         auto box = gridLayout.tiles[i];
-        box = {box.x + box.w * (1.0 - TILE_SCALE) / 2.0, box.y + box.h * (1.0 - TILE_SCALE) / 2.0,
-               box.w * TILE_SCALE, box.h * TILE_SCALE};
+        float alpha = static_cast<float>(VISIBLE);
+        if (zoom) {
+            const auto& window = previews[i].window;
+            const auto& ws     = window->m_workspace;
+            const auto  source = ws->m_monitor.lock();
+            const bool  local =
+                ws == MONITOR->m_activeWorkspace || ws == MONITOR->m_activeSpecialWorkspace;
+            const auto it = zoomViewports.find(ws.get());
+            if (source && (local || it != zoomViewports.end())) {
+                const auto viewport =
+                    local ? Hypro::SBox{0, 0, MONITOR->m_size.x, MONITOR->m_size.y} : it->second;
+                const auto geometry =
+                    window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL);
+                box = Hypro::workspaceZoomBox(box, {geometry.x, geometry.y, geometry.w, geometry.h},
+                                              {source->m_position.x, source->m_position.y,
+                                               source->m_size.x, source->m_size.y},
+                                              viewport, VISIBLE);
+                if (local)
+                    alpha = 1.F;
+            }
+        } else if (animationStyle == "fade_scale")
+            box = box.scaledAroundCenter(std::lerp(BASE_SCALE, 1.0, VISIBLE));
         CBox       px = toPixelBox(box, SCALE).round();
+        if (px.empty())
+            continue;
         const bool SELECTED =
             activeSelection == EActiveSelection::WINDOW && (int)i == selectedIndex;
-        frameTiles.push_back({previews[i].window, px, static_cast<float>(VISIBLE), SELECTED});
+        frameTiles.push_back({previews[i].window, px, alpha, SELECTED});
     }
 
     tapeFrames.clear();
@@ -1382,7 +1437,8 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
                 continue;
             const auto WORKSPACE = workspaces[tapeFrame.index].workspace;
             if (WORKSPACE)
-                render_workspace_windows_at_box(ctx, MONITOR, WORKSPACE, NOW, tapeFrame.boxPx);
+                render_workspace_windows_at_box(ctx, MONITOR, WORKSPACE, NOW, tapeFrame.boxPx,
+                                                static_cast<float>(VISIBLE));
         }
     }
 
@@ -1598,10 +1654,11 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
                                   W, H};
             Render::GL::gl()->renderRect(
                 ctx, labelBox.copy().expand(TEXT_PADDING).round(),
-                multiplyAlpha(TEXT_BACKPLATE, tile.alpha),
+                multiplyAlpha(TEXT_BACKPLATE, VISIBLE),
                 {.damage = &FULL_DAMAGE, .round = std::max(1, TEXT_PADDING)});
-            Render::GL::gl()->renderTexture(ctx, TEXT.texture, labelBox,
-                                            {.damage = &FULL_DAMAGE, .a = tile.alpha});
+            Render::GL::gl()->renderTexture(
+                ctx, TEXT.texture, labelBox,
+                {.damage = &FULL_DAMAGE, .a = static_cast<float>(VISIBLE)});
         }
     }
 

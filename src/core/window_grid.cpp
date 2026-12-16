@@ -117,7 +117,7 @@ namespace Hypro {
         return static_cast<int>(index);
     }
 
-    int windowGridMoveSelection(int selectedIndex, int cols, int count, int dx, int dy) {
+    int windowGridMoveSelection(int selectedIndex, int cols, int count, int dx, int dy, bool wrap) {
         if (count <= 0)
             return -1;
 
@@ -128,17 +128,36 @@ namespace Hypro {
 
         const auto [row, col] = windowGridVisualCell(selectedIndex, cols);
         const int maxRow      = (count - 1) / cols;
-        const int newRow =
-            static_cast<int>(std::clamp<long long>(static_cast<long long>(row) + dy, 0, maxRow));
+        const auto wrapIndex   = [](long long value, int size) {
+            return static_cast<int>((value % size + size) % size);
+        };
+        const long long targetRow = static_cast<long long>(row) + dy;
+        const int newRow = wrap ? wrapIndex(targetRow, maxRow + 1) :
+                                  static_cast<int>(std::clamp<long long>(targetRow, 0, maxRow));
         // Mirror the centered short row used in layout, including odd rows.
         const int       missing = cols - (count - maxRow * cols);
         const int       shift   = maxRow % 2 ? -missing / 2 : missing / 2;
         const long long visual  = static_cast<long long>(col) + dx + (row == maxRow ? shift : 0);
         const int       first   = newRow == maxRow && maxRow % 2 ? missing : 0;
         const int       last    = cols - 1 - (newRow == maxRow && !(maxRow % 2) ? missing : 0);
-        const int       next =
-            std::clamp<long long>(visual - (newRow == maxRow ? shift : 0), first, last);
+        const auto      target  = visual - (newRow == maxRow ? shift : 0);
+        // Vertical movement into a short row still chooses its nearest tile.
+        const int next = wrap && dx != 0 ? first + wrapIndex(target - first, last - first + 1) :
+                                           std::clamp<long long>(target, first, last);
         return windowGridIndexForVisualCell(newRow, next, cols, count);
+    }
+
+    SBox workspaceZoomBox(SBox tile, SBox window, SBox sourceMonitor, SBox viewport,
+                          double progress) {
+        if (sourceMonitor.w <= 0 || sourceMonitor.h <= 0 || window.w <= 0 || window.h <= 0 ||
+            viewport.w <= 0 || viewport.h <= 0)
+            return tile;
+        const double scale = std::min(viewport.w / sourceMonitor.w, viewport.h / sourceMonitor.h);
+        const double x     = viewport.middle().x + (window.x - sourceMonitor.middle().x) * scale;
+        const double y     = viewport.middle().y + (window.y - sourceMonitor.middle().y) * scale;
+        const double t     = std::clamp(progress, 0.0, 1.0);
+        return {std::lerp(x, tile.x, t), std::lerp(y, tile.y, t),
+                std::lerp(window.w * scale, tile.w, t), std::lerp(window.h * scale, tile.h, t)};
     }
 
     int windowGridIndexAt(const SWindowGridLayout& layout, SPoint point) {
