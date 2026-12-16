@@ -85,6 +85,9 @@ Every input mode works on its own and in combination:
   including while filtering. On the tape, Left/Right browses without switching
   workspaces; `Return` confirms. Tab back to resume the previous window selection.
 - Arrow keys / WASD move the window grid selection when the grid has focus.
+- Hold a navigation key or Backspace to repeat using the keyboard's Hyprland
+  `repeat_delay` and `repeat_rate`. A rate of zero disables repeat. Holding
+  workspace-right stops before `+`; press it separately to create a workspace.
 - `Ctrl+h` / `Ctrl+l` move the workspace tape selection and switch the monitor
   to that workspace; pressing it on the `+` placeholder creates a workspace.
 - `Return`/`space`/`g`/`f` focus the selected window; `b` brings it to the

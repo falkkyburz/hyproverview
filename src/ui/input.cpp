@@ -108,6 +108,7 @@ static SP<IKeyboard> keyboardForKeyEvent(const IKeyboard::SKeyEvent& event) {
 }
 
 bool CCombinedOverview::handleKeyPress(const IKeyboard::SKeyEvent& event) {
+    stopKeyRepeat();
     if (closing)
         return false;
 
@@ -141,9 +142,32 @@ bool CCombinedOverview::handleKeyPress(const IKeyboard::SKeyEvent& event) {
             else if (!workspaces.empty())
                 selectWorkspace(std::max(0, selectedWorkspaceIndex), false);
             break;
+        case EKeyAction::DEFAULT_ACTION: runDefaultSelected(); break;
+        case EKeyAction::BRING: activateSelection(true, false); break;
+        case EKeyAction::BRING_REPLACE: activateSelection(true, true); break;
+        case EKeyAction::CLOSE: close(false); break;
+        case EKeyAction::TOGGLE_FILTER: toggleFilterMode(); break;
+        case EKeyAction::CLEAR_FILTER: setFilterQuery(""); break;
+        case EKeyAction::INSERT_TEXT: setFilterQuery(filterQuery + TEXT); break;
+        case EKeyAction::LEFT:
+        case EKeyAction::RIGHT:
+        case EKeyAction::UP:
+        case EKeyAction::DOWN:
+        case EKeyAction::WORKSPACE_LEFT:
+        case EKeyAction::WORKSPACE_RIGHT:
+        case EKeyAction::DELETE_CHARACTER:
+            startKeyRepeat(KEYBOARD, event.keycode, ACTION);
+            runRepeatableAction(ACTION, false);
+            break;
+    }
+    return true;
+}
+
+void CCombinedOverview::runRepeatableAction(EKeyAction action, bool repeated) {
+    switch (action) {
         case EKeyAction::LEFT:
         case EKeyAction::RIGHT: {
-            const int delta = ACTION == EKeyAction::LEFT ? -1 : 1;
+            const int delta = action == EKeyAction::LEFT ? -1 : 1;
             if (activeSelection == EActiveSelection::WORKSPACE || previews.empty())
                 selectWorkspace(Hypro::moveWorkspaceTapeSelection(selectedWorkspaceIndex,
                                                                   (int)workspaces.size(), delta),
@@ -155,21 +179,20 @@ bool CCombinedOverview::handleKeyPress(const IKeyboard::SKeyEvent& event) {
         case EKeyAction::UP: moveSelection(0, -1); break;
         case EKeyAction::DOWN: moveSelection(0, 1); break;
         case EKeyAction::WORKSPACE_LEFT: moveWorkspaceSelection(-1); break;
-        case EKeyAction::WORKSPACE_RIGHT: moveWorkspaceSelection(1); break;
-        case EKeyAction::DEFAULT_ACTION: runDefaultSelected(); break;
-        case EKeyAction::BRING: activateSelection(true, false); break;
-        case EKeyAction::BRING_REPLACE: activateSelection(true, true); break;
-        case EKeyAction::CLOSE: close(false); break;
-        case EKeyAction::TOGGLE_FILTER: toggleFilterMode(); break;
-        case EKeyAction::DELETE_CHARACTER:
-            deleteFilterCharacter();
-            startFilterDeleteRepeat();
+        case EKeyAction::WORKSPACE_RIGHT:
+            // Holding the shortcut must not create an endless series of workspaces.
+            if (repeated && !workspaces.empty() && workspaces.back().item.placeholder &&
+                selectedWorkspaceIndex + 1 >= (int)workspaces.size() - 1)
+                stopKeyRepeat();
+            else
+                moveWorkspaceSelection(1);
             break;
-        case EKeyAction::CLEAR_FILTER: setFilterQuery(""); break;
-        case EKeyAction::INSERT_TEXT: setFilterQuery(filterQuery + TEXT); break;
+        case EKeyAction::DELETE_CHARACTER:
+            if (!deleteFilterCharacter())
+                stopKeyRepeat();
+            break;
+        default: break;
     }
-
-    return true;
 }
 
 void handleOverviewKey(const IKeyboard::SKeyEvent& event, Event::SCallbackInfo& info) {
@@ -181,8 +204,8 @@ void handleOverviewKey(const IKeyboard::SKeyEvent& event, Event::SCallbackInfo& 
         consumed = g_pOverview && g_pOverview->handleKeyPress(event);
     } else if (event.state == WL_KEYBOARD_KEY_STATE_RELEASED) {
         const auto PRESSED = g_consumedKeys.release(event.keycode);
-        if (PRESSED == EKeyAction::DELETE_CHARACTER && g_pOverview)
-            g_pOverview->stopFilterDeleteRepeat();
+        if (g_pOverview && g_pOverview->repeatingKey == event.keycode)
+            g_pOverview->stopKeyRepeat();
         consumed = PRESSED.has_value();
     } else
         consumed = g_consumedKeys.held(event.keycode);

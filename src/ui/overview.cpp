@@ -296,10 +296,10 @@ CCombinedOverview::~CCombinedOverview() {
         Pointer::Cursor::overrideController()->unsetOverride(
             Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
 
-    stopFilterDeleteRepeat();
-    if (filterDeleteRepeatTimer && EventLoop::mgr())
-        EventLoop::mgr()->removeTimer(filterDeleteRepeatTimer);
-    filterDeleteRepeatTimer.reset();
+    stopKeyRepeat();
+    if (keyRepeatTimer && EventLoop::mgr())
+        EventLoop::mgr()->removeTimer(keyRepeatTimer);
+    keyRepeatTimer.reset();
 
     allWindows.clear();
     previews.clear();
@@ -994,7 +994,7 @@ void CCombinedOverview::applyDropTarget(const Hypro::SDropTarget& target) {
 }
 
 void CCombinedOverview::toggleFilterMode() {
-    stopFilterDeleteRepeat();
+    stopKeyRepeat();
     filterMode = !filterMode;
     damage();
 }
@@ -1007,28 +1007,42 @@ bool CCombinedOverview::deleteFilterCharacter() {
     return true;
 }
 
-void CCombinedOverview::startFilterDeleteRepeat() {
-    filterDeleteHeld = true;
-    if (!filterDeleteRepeatTimer) {
-        filterDeleteRepeatTimer = makeShared<EventLoop::CEventLoopTimer>(
+void CCombinedOverview::startKeyRepeat(const SP<IKeyboard>& keyboard, uint32_t keycode,
+                                       Hypro::EKeyAction action) {
+    if (!EventLoop::mgr() || keyboard->m_repeatRate <= 0 || !keyboard->m_xkbKeymap ||
+        !xkb_keymap_key_repeats(keyboard->m_xkbKeymap, keycode + 8))
+        return;
+
+    repeatingKey      = keycode;
+    repeatingKeyboard = keyboard;
+    repeatingAction   = action;
+    repeatingMods     = Input::mgr()->getModsFromAllKBs();
+    if (!keyRepeatTimer) {
+        keyRepeatTimer = makeShared<EventLoop::CEventLoopTimer>(
             std::nullopt,
             [this](const SP<EventLoop::CEventLoopTimer>& self, void*) {
-                if (!filterDeleteHeld || closing)
+                const auto kb = repeatingKeyboard.lock();
+                if (!repeatingKey || closing || isSuspended() || !kb || !kb->m_enabled ||
+                    kb->m_repeatRate <= 0 || !kb->getPressed(*repeatingKey) ||
+                    repeatingMods != Input::mgr()->getModsFromAllKBs()) {
+                    stopKeyRepeat();
                     return;
-                deleteFilterCharacter();
-                self->updateTimeout(std::chrono::milliseconds(35));
+                }
+                self->updateTimeout(
+                    std::chrono::milliseconds(std::max(1, 1000 / kb->m_repeatRate)));
+                runRepeatableAction(repeatingAction, true);
             },
             nullptr);
-        if (EventLoop::mgr())
-            EventLoop::mgr()->addTimer(filterDeleteRepeatTimer);
+        EventLoop::mgr()->addTimer(keyRepeatTimer);
     }
-    filterDeleteRepeatTimer->updateTimeout(std::chrono::milliseconds(300));
+    keyRepeatTimer->updateTimeout(std::chrono::milliseconds(std::max(1, keyboard->m_repeatDelay)));
 }
 
-void CCombinedOverview::stopFilterDeleteRepeat() {
-    filterDeleteHeld = false;
-    if (filterDeleteRepeatTimer)
-        filterDeleteRepeatTimer->updateTimeout(std::nullopt);
+void CCombinedOverview::stopKeyRepeat() {
+    repeatingKey.reset();
+    repeatingKeyboard.reset();
+    if (keyRepeatTimer)
+        keyRepeatTimer->updateTimeout(std::nullopt);
 }
 
 void CCombinedOverview::setFilterQuery(std::string query) {
@@ -1134,7 +1148,7 @@ void CCombinedOverview::close(bool focusSelection, bool bringSelection,
     if (closing)
         return;
 
-    stopFilterDeleteRepeat();
+    stopKeyRepeat();
     if (cursorOverrideSet) {
         Pointer::Cursor::overrideController()->unsetOverride(
             Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
@@ -1250,6 +1264,7 @@ void CCombinedOverview::refreshOverlaySuspension() {
 
     if (INPUT_CHANGED) {
         if (SUSPENDED) {
+            stopKeyRepeat();
             if (cursorOverrideSet) {
                 Pointer::Cursor::overrideController()->unsetOverride(
                     Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
@@ -1317,10 +1332,10 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
     tapeFrames.clear();
     tapeFrames.reserve(tapeLayout.tiles.size());
     for (size_t i = 0; i < tapeLayout.tiles.size() && i < workspaces.size(); ++i) {
-        auto       box = tapeLayout.tiles[i];
+        auto box = tapeLayout.tiles[i];
         if (box.x + box.w + BORDER <= 0 || box.x - BORDER >= MONITOR->m_size.x)
             continue;
-        CBox       px  = toPixelBox(box, SCALE).round();
+        CBox       px = toPixelBox(box, SCALE).round();
         const bool SELECTED =
             activeSelection == EActiveSelection::WORKSPACE && (int)i == selectedWorkspaceIndex;
         const bool DROP = (int)i == dropWorkspace;
