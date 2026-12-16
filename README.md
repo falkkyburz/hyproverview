@@ -15,7 +15,9 @@
 
 The overview opens on the focused monitor and by default includes windows and
 workspaces from all monitors. Live thumbnails fit each source monitor's aspect ratio into
-the tape. Only visible tiles are rendered. The grid chooses the row and column
+the tape. Only visible tiles are rendered. The grid displays at most `max_windows`
+previews (default 64, clamped to 1-128); filtering still searches every window, and a
+"Showing X of Y" prompt notes when results are truncated. The grid chooses the row and column
 counts that give the largest total preview area for the current window shapes.
 
 Workspace tape tiles render each workspace's actual application windows scaled
@@ -213,7 +215,7 @@ Hyprland's keyboard settings.
 
 ### Appearance and interaction
 
-- `gap_size`, `margin`, `background`, `background_blur`
+- `gap_size`, `margin`, `background`, `background_blur`, `max_windows`
 - `border_col`, `hover_border_col`, `border_size`
 - `tape_gap`, `tape_margin`, `tape_height`, `tape_background`, `tape_border_col`,
   `tape_active_border_col`, `tape_active_background`, `tape_drop_border_col`,

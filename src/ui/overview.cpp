@@ -64,9 +64,14 @@ using Hypro::configStringOr;
 using Hypro::trimmedLower;
 
 namespace {
-    constexpr const char* NEW_WORKSPACE_KEY = "__hyproverview_new_workspace__";
+    constexpr const char* NEW_WORKSPACE_KEY     = "__hyproverview_new_workspace__";
+    constexpr int         MAX_DISPLAYED_WINDOWS = 128;
 
-    std::string           windowTitle(const PHLWINDOW& window) {
+    int                   displayedWindowLimit() {
+        return std::clamp(static_cast<int>(*PMAXWINDOWS()), 1, MAX_DISPLAYED_WINDOWS);
+    }
+
+    std::string windowTitle(const PHLWINDOW& window) {
         if (!window)
             return "";
         if (!window->metadata().title().empty())
@@ -167,11 +172,11 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
         initialFocusedWindow->m_workspace :
         (pMonitor ? pMonitor->m_activeWorkspace : nullptr);
 
-    windowOrder  = trimmedLower(configStringOr(PWINDOWORDER(), "natural"));
+    windowOrder        = trimmedLower(configStringOr(PWINDOWORDER(), "natural"));
     currentMonitorOnly = trimmedLower(configStringOr(PMONITORSCOPE(), "all")) == "current";
     navigationWrap     = *PNAVIGATIONWRAP() != 0;
     animationStyle     = trimmedLower(configStringOr(PANIMATION(), "fade_scale"));
-    auto initial = trimmedLower(configStringOr(PINITIALSELECTION(), "auto"));
+    auto initial       = trimmedLower(configStringOr(PINITIALSELECTION(), "auto"));
     if (initial == "auto")
         initial = windowOrder == "mru" ? "previous" : "pointer";
     if (windowOrder == "mru" || initial == "previous") {
@@ -210,6 +215,8 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
         } else if (const auto index = hoveredWindowIndex(); index >= 0)
             selectedIndex = index;
     }
+    if (selectedIndex < 0 && !previews.empty())
+        selectedIndex = 0;
 
     auto onCursorMove = [this](Vector2D) {
         if (!pMonitor)
@@ -410,9 +417,14 @@ void CCombinedOverview::rebuildVisiblePreviews() {
         PHLWINDOW{};
 
     const auto filterTokens = Hypro::queryTokens(filterQuery);
+    const int  LIMIT        = displayedWindowLimit();
     previews.clear();
+    matchedWindowCount = 0;
     for (const auto& entry : allWindows) {
-        if (Hypro::matchesQuery(entry.searchableText, filterTokens))
+        if (!Hypro::matchesQuery(entry.searchableText, filterTokens))
+            continue;
+        ++matchedWindowCount;
+        if (previews.size() < static_cast<std::size_t>(LIMIT))
             previews.push_back(entry);
     }
 
@@ -1376,7 +1388,7 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
     for (size_t i = 0; i < previews.size() && i < gridLayout.tiles.size(); ++i) {
         if (!previewableWindow(previews[i].window))
             continue;
-        auto box = gridLayout.tiles[i];
+        auto  box   = gridLayout.tiles[i];
         float alpha = static_cast<float>(VISIBLE);
         if (zoom) {
             const auto& window = previews[i].window;
@@ -1399,7 +1411,7 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
             }
         } else if (animationStyle == "fade_scale")
             box = box.scaledAroundCenter(std::lerp(BASE_SCALE, 1.0, VISIBLE));
-        CBox       px = toPixelBox(box, SCALE).round();
+        CBox px = toPixelBox(box, SCALE).round();
         if (px.empty())
             continue;
         const bool SELECTED =
@@ -1611,6 +1623,8 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
 
     const bool   SHOW_TEXT      = *PSHOWWINDOWTEXT() != 0;
     const bool   SHOW_FILTER    = filterMode || !filterQuery.empty();
+    const bool   TRUNCATED      = previews.size() < matchedWindowCount;
+    const bool   SHOW_PROMPT    = SHOW_FILTER || TRUNCATED;
     const auto   TEXT_COLOR     = CHyprColor(static_cast<uint64_t>(*PWINDOWTEXTCOLOR()));
     const auto   TEXT_BACKPLATE = CHyprColor(static_cast<uint64_t>(*PWINDOWTEXTBACKPLATE()));
     const int    TEXT_SIZE = static_cast<int>(std::max<Config::INTEGER>(1, *PWINDOWTEXTSIZE()));
@@ -1618,7 +1632,7 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
         std::max(0, static_cast<int>(std::round(*PWINDOWTEXTPADDING() * SCALE)));
     const int  TEXT_FONT_SIZE = std::max(1, static_cast<int>(std::round(TEXT_SIZE * SCALE)));
     const auto TEXT_FONT =
-        SHOW_TEXT || SHOW_FILTER ? configStringOr(PWINDOWTEXTFONT(), "Sans") : std::string{};
+        SHOW_TEXT || SHOW_PROMPT ? configStringOr(PWINDOWTEXTFONT(), "Sans") : std::string{};
 
     labels.beginFrame();
 
@@ -1684,14 +1698,22 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
                                         {.damage = &FULL_DAMAGE, .a = static_cast<float>(VISIBLE)});
     }
 
-    if (SHOW_FILTER) {
+    if (SHOW_PROMPT) {
         const int PADDING   = std::max(4, static_cast<int>(std::round(8.0 * SCALE)));
         const int FONT_SIZE = std::max(1, static_cast<int>(std::round((TEXT_SIZE + 2) * SCALE)));
         const int MAX_WIDTH =
             std::max(1, static_cast<int>(std::round(MONITOR->m_transformedSize.x * 0.72)));
-        std::vector<std::string> lines = {
-            "Filter: " + filterQuery + (filterMode ? "_" : ""),
-        };
+        std::vector<std::string> lines;
+        if (SHOW_FILTER)
+            lines.push_back("Filter: " + filterQuery + (filterMode ? "_" : ""));
+        if (TRUNCATED) {
+            std::string hint = "Showing " + std::to_string(previews.size()) + " of " +
+                std::to_string(matchedWindowCount) +
+                (SHOW_FILTER ? " matching windows" : " windows");
+            if (!filterMode)
+                hint += " - press / to filter";
+            lines.push_back(std::move(hint));
+        }
         if (previews.empty() && !filterQuery.empty())
             lines.push_back("No matches");
 

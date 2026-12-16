@@ -134,6 +134,7 @@ class CCombinedOverview {
     uint64_t                              keyBindingsGeneration = 0;
     Hypro::SWorkspaceTapeLayout           tapeLayout;
     Hypro::SWindowGridLayout              gridLayout;
+    std::size_t                           matchedWindowCount = 0;
     Hypro::CDragTracker                   drag;
     Hypro::COverviewLabels                labels;
     Hypro::SWindowOverviewOptions         options;
