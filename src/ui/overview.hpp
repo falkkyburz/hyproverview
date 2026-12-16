@@ -44,6 +44,7 @@ class CCombinedOverview {
     void          moveSelection(int dx, int dy);
     void          moveWorkspaceSelection(int delta, bool switchWorkspace = true);
     void          selectWorkspace(int index, bool switchWorkspace);
+    void          moveWorkspaceToOverviewMonitor(const PHLWORKSPACE& workspace);
     void          selectAt(const Vector2D& globalPos);
     void          pointerPress(const Vector2D& globalPos, uint32_t button);
     void          pointerRelease(const Vector2D& globalPos, uint32_t button);

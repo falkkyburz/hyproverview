@@ -42,6 +42,7 @@
 #include <hyprland/src/render/pass/BorderPassElement.hpp>
 #include <hyprland/src/render/pass/RectPassElement.hpp>
 #include <hyprland/src/render/pass/TexPassElement.hpp>
+#include <hyprland/src/state/workspace/PlacementController.hpp>
 #include <hyprland/src/state/workspace/State.hpp>
 #include <hyprland/src/workspace/HLWorkspace.hpp>
 #include <hyprland/protocols/wlr-layer-shell-unstable-v1.hpp>
@@ -983,8 +984,15 @@ void CCombinedOverview::selectWorkspace(int index, bool switchWorkspace) {
         if (!workspace && workspaces[index].item.placeholder)
             workspace = createWorkspaceAfterLastNumbered();
         if (workspace) {
-            const auto TARGET_MONITOR =
-                workspace->m_monitor.lock() ? workspace->m_monitor.lock() : pMonitor.lock();
+            auto TARGET_MONITOR = workspace->m_monitor.lock();
+            if (*PMOVETOOVERVIEWMONITOR() != 0) {
+                if (const auto OVERVIEW_MONITOR = pMonitor.lock()) {
+                    moveWorkspaceToOverviewMonitor(workspace);
+                    TARGET_MONITOR = OVERVIEW_MONITOR;
+                }
+            }
+            if (!TARGET_MONITOR)
+                TARGET_MONITOR = pMonitor.lock();
             if (TARGET_MONITOR)
                 TARGET_MONITOR->changeWorkspace(workspace);
             workspacesDirty = true;
@@ -992,6 +1000,17 @@ void CCombinedOverview::selectWorkspace(int index, bool switchWorkspace) {
     }
 
     damage();
+}
+
+void CCombinedOverview::moveWorkspaceToOverviewMonitor(const PHLWORKSPACE& workspace) {
+    if (*PMOVETOOVERVIEWMONITOR() == 0 || !workspace)
+        return;
+    const auto MONITOR = pMonitor.lock();
+    if (!MONITOR || workspace->m_monitor.lock() == MONITOR)
+        return;
+    if (State::Workspace::placementController())
+        State::Workspace::placementController()->moveWorkspaceToMonitor(workspace, MONITOR, true,
+                                                                        true, true);
 }
 
 PHLWORKSPACE CCombinedOverview::createWorkspaceAfterLastNumbered() {
@@ -1165,11 +1184,18 @@ void CCombinedOverview::focusWindow(const PHLWINDOW& window, bool bring, bool re
 
     // Clicking a window on another workspace must switch to that workspace first.
     if (window->m_workspace) {
-        const auto TARGET_MONITOR = window->m_workspace->m_monitor.lock() ?
-            window->m_workspace->m_monitor.lock() :
-            pMonitor.lock();
-        if (TARGET_MONITOR && TARGET_MONITOR->m_activeWorkspace != window->m_workspace)
-            TARGET_MONITOR->changeWorkspace(window->m_workspace);
+        if (*PMOVETOOVERVIEWMONITOR() != 0) {
+            moveWorkspaceToOverviewMonitor(window->m_workspace);
+            if (const auto MONITOR = pMonitor.lock();
+                MONITOR && MONITOR->m_activeWorkspace != window->m_workspace)
+                MONITOR->changeWorkspace(window->m_workspace);
+        } else {
+            const auto TARGET_MONITOR = window->m_workspace->m_monitor.lock() ?
+                window->m_workspace->m_monitor.lock() :
+                pMonitor.lock();
+            if (TARGET_MONITOR && TARGET_MONITOR->m_activeWorkspace != window->m_workspace)
+                TARGET_MONITOR->changeWorkspace(window->m_workspace);
+        }
     }
 
     FOCUSSTATE->fullWindowFocus(window, Desktop::FOCUS_REASON_KEYBIND);

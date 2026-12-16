@@ -21,6 +21,8 @@
       "opening selection: auto, pointer, first, current or previous", "auto")                      \
     X(CIntValue, INTEGER, PMAXWINDOWS, "max_windows",                                              \
       "maximum window previews shown (1-128; filtering still searches all windows)", 64)           \
+    X(CIntValue, INTEGER, PMOVETOOVERVIEWMONITOR, "move_to_overview_monitor",                      \
+      "move the selected workspace to the overview monitor on activation", 0)                      \
     X(CIntValue, INTEGER, PTAPEGAP, "tape_gap", "gap between workspace tape tiles", 12)            \
     X(CIntValue, INTEGER, PTAPEMARGIN, "tape_margin", "horizontal margin of the workspace tape",   \
       24)                                                                                          \

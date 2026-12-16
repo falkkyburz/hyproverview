@@ -155,6 +155,12 @@ both the window grid and the workspace tape to the monitor where the overview
 opened. The `other-workspaces` option still excludes that monitor's current
 workspace from the grid.
 
+Set `move_to_overview_monitor = 1` to move the accepted workspace — or the
+workspace containing the accepted window — to the monitor where the overview
+opened before switching to or focusing it. This also applies to special
+workspaces. Default `0` leaves the workspace on its original monitor; the
+overview itself still renders only on the monitor where it opened.
+
 | `window_order` | Tile order | `initial_selection = "auto"` |
 | --- | --- | --- |
 | `natural` (default) | Hyprland window list | Under the pointer, otherwise first |
