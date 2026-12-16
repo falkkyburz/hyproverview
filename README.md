@@ -8,9 +8,15 @@
 - type-to-filter, keyboard navigation, focus and bring-to-current-workspace
 - dragging a window tile onto a workspace tape tile moves the window to that
   workspace at workspace granularity, independent of the target layout
-- the workspace tape is horizontally centered when it fits the screen
-- clicking a workspace tile closes the overview and switches the monitor to that workspace
+- the workspace tape centers the whole row when it fits; otherwise it centers
+  the selected workspace, stopping at the first and last margins
+- clicking a workspace tile closes the overview and switches its owning monitor to that workspace
 - clicking a window tile closes the overview, switches to that window's workspace, and focuses the window
+
+The overview opens on the focused monitor and includes windows and workspaces
+from all monitors. Live thumbnails fit each source monitor's aspect ratio into
+the tape. Only visible tiles are rendered. The grid chooses the row and column
+counts that give the largest total preview area for the current window shapes.
 
 Workspace tape tiles render each workspace's actual application windows scaled
 into the thumbnail (`tape_live_previews = 1`, default). Set
@@ -19,7 +25,10 @@ rectangles. The overview is event-driven once its open/close animation settles
 (it does not force a refresh every frame). The overview background renders the
 monitor wallpaper/background layer surfaces (e.g. hyprpaper) instead of showing
 the workspace behind it; the configured `background` color is an optional
-translucent dim over that wallpaper. Border widths and corner radii are scaled by
+translucent dim over that wallpaper. `background_blur` defaults to `2` live
+blur applications before the dim. Use `1` for a single application or `0` to
+disable it. Each uses Hyprland's configured blur provider and pass count.
+Border widths and corner radii are scaled by
 the monitor's scale factor. Window tiles use the scaled
 render hooks from `hyprwinview`. Higher-fidelity cached workspace thumbnails can
 be added later behind the same UI. The plugin is based on ideas and code from the
@@ -72,7 +81,10 @@ Every input mode works on its own and in combination:
   gesture), and workspace changes all move the active selection.
 - `Return`/`space` acts on the active selection: it focuses/closes on the
   selected window, or switches to and closes on the selected workspace.
-- Arrow keys / WASD move the window grid selection.
+- `Tab` / `Shift+Tab` switches focus between the grid and the workspace tape,
+  including while filtering. On the tape, Left/Right browses without switching
+  workspaces; `Return` confirms. Tab back to resume the previous window selection.
+- Arrow keys / WASD move the window grid selection when the grid has focus.
 - `Ctrl+h` / `Ctrl+l` move the workspace tape selection and switch the monitor
   to that workspace; pressing it on the `+` placeholder creates a workspace.
 - `Return`/`space`/`g`/`f` focus the selected window; `b` brings it to the
@@ -87,8 +99,9 @@ Every input mode works on its own and in combination:
 - **Three-finger swipe up opens the overview** (configurable via
   `gesture_open`, `gesture_open_fingers`, `gesture_open_distance`). The plugin
   consumes that swipe so it does not also trigger Hyprland's workspace swipe.
-- Two-finger scroll anywhere in the overview pans the workspace tape; scrolling
-  never requires the pointer to be over the tape.
+- Two-finger scrolling or the mouse wheel anywhere in the overview pans the
+  tape left and right without switching workspaces. Keyboard or swipe selection
+  recenters it.
 - Two/three-finger horizontal swipe in the overview moves the workspace tape
   selection and switches workspace. Swiping to another workspace makes that
   workspace the active selection.

@@ -15,7 +15,6 @@ namespace Hypro {
     namespace {
         constexpr double MIN_AREA_SIZE   = 1.0;
         constexpr double MIN_WINDOW_SIZE = 1.0;
-        constexpr double MIN_ASPECT      = 0.1;
     }
 
     SWindowGridLayout layoutWindowGrid(const std::vector<SSize>& windowSizes, SBox area,
@@ -25,26 +24,43 @@ namespace Hypro {
         if (windowSizes.empty())
             return layout;
 
-        const double count  = static_cast<double>(windowSizes.size());
-        const double aspect = std::max(MIN_ASPECT, area.w / std::max(MIN_AREA_SIZE, area.h));
-        int          cols   = std::max(1, static_cast<int>(std::ceil(std::sqrt(count * aspect))));
-        int          rows   = std::max(1, static_cast<int>(std::ceil(count / std::max(1, cols))));
+        const int    count = static_cast<int>(windowSizes.size());
+        const double margin =
+            std::clamp(options.margin, 0.0, std::max(0.0, std::min(area.w, area.h) / 4));
+        const double areaW = std::max(MIN_AREA_SIZE, area.w - margin * 2);
+        const double areaH = std::max(MIN_AREA_SIZE, area.h - margin * 2);
+        int          cols = 1, rows = count;
+        double       gap = 0, cellW = 1, cellH = 1, best = -1;
 
-        while (cols > 1 && (cols - 1) * rows >= static_cast<int>(windowSizes.size()))
-            --cols;
-
-        rows = std::max(1, static_cast<int>(std::ceil(count / std::max(1, cols))));
+        // Maximize actual preview area. Only the narrowest grid for each row
+        // count can win, so jump over equal quotients (O(sqrt(n)) shapes).
+        for (int c = 1; c <= count;) {
+            const int    r = 1 + (count - 1) / c;
+            const double g =
+                std::max(0.0, std::min({options.gap, areaW / (4.0 * c), areaH / (4.0 * r)}));
+            const double w     = (areaW - g * (c - 1)) / c;
+            const double h     = (areaH - g * (r - 1)) / r;
+            double       score = 0;
+            for (const auto& size : windowSizes) {
+                const double aspect = std::max(1.0, size.w) / std::max(1.0, size.h);
+                score += std::min(w * w / aspect, h * h * aspect);
+            }
+            if (score > best || (score == best && c * r < cols * rows)) {
+                best  = score;
+                cols  = c;
+                rows  = r;
+                gap   = g;
+                cellW = w;
+                cellH = h;
+            }
+            if (r == 1)
+                break;
+            c = 1 + (count - 1) / (r - 1);
+        }
 
         layout.cols = cols;
         layout.rows = rows;
         layout.tiles.reserve(windowSizes.size());
-
-        const double margin = std::max(0.0, options.margin);
-        const double gap    = std::max(0.0, options.gap);
-        const double areaW  = std::max(MIN_AREA_SIZE, area.w - margin * 2.0);
-        const double areaH  = std::max(MIN_AREA_SIZE, area.h - margin * 2.0);
-        const double cellW  = std::max(MIN_AREA_SIZE, (areaW - gap * (cols - 1)) / cols);
-        const double cellH  = std::max(MIN_AREA_SIZE, (areaH - gap * (rows - 1)) / rows);
 
         for (std::size_t i = 0; i < windowSizes.size(); ++i) {
             const int INDEX      = static_cast<int>(i);
@@ -111,16 +127,17 @@ namespace Hypro {
 
         const auto [row, col] = windowGridVisualCell(selectedIndex, cols);
         const int maxRow      = (count - 1) / cols;
-        const int newCol =
-            static_cast<int>(std::clamp<long long>(static_cast<long long>(col) + dx, 0, cols - 1));
         const int newRow =
             static_cast<int>(std::clamp<long long>(static_cast<long long>(row) + dy, 0, maxRow));
-        int next = windowGridIndexForVisualCell(newRow, newCol, cols, count);
-
-        if (next < 0)
-            next = count - 1;
-
-        return next;
+        // Mirror the centered short row used in layout, including odd rows.
+        const int       missing = cols - (count - maxRow * cols);
+        const int       shift   = maxRow % 2 ? -missing / 2 : missing / 2;
+        const long long visual  = static_cast<long long>(col) + dx + (row == maxRow ? shift : 0);
+        const int       first   = newRow == maxRow && maxRow % 2 ? missing : 0;
+        const int       last    = cols - 1 - (newRow == maxRow && !(maxRow % 2) ? missing : 0);
+        const int       next =
+            std::clamp<long long>(visual - (newRow == maxRow ? shift : 0), first, last);
+        return windowGridIndexForVisualCell(newRow, next, cols, count);
     }
 
     int windowGridIndexAt(const SWindowGridLayout& layout, SPoint point) {

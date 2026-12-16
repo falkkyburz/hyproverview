@@ -268,9 +268,9 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
             windowsDirty    = true;
             damage();
         }));
-    windowChangeHooks.push_back(EVENTS.monitor.added.listen(refreshWindows));
-    windowChangeHooks.push_back(EVENTS.monitor.removed.listen(refreshWindows));
-    windowChangeHooks.push_back(EVENTS.monitor.layoutChanged.listen(refreshWindows));
+    windowChangeHooks.push_back(EVENTS.monitor.added.listen(refreshWorkspaces));
+    windowChangeHooks.push_back(EVENTS.monitor.removed.listen(refreshWorkspaces));
+    windowChangeHooks.push_back(EVENTS.monitor.layoutChanged.listen(refreshWorkspaces));
     windowChangeHooks.push_back(
         EVENTS.layer.opened.listen([this](PHLLS) { refreshOverlaySuspension(); }));
     windowChangeHooks.push_back(
@@ -350,7 +350,7 @@ void CCombinedOverview::rebuildVisiblePreviews() {
         previews[selectedIndex].window :
         PHLWINDOW{};
 
-    filterTokens = Hypro::queryTokens(filterQuery);
+    const auto filterTokens = Hypro::queryTokens(filterQuery);
     previews.clear();
     for (const auto& entry : allWindows) {
         if (Hypro::matchesQuery(entry.searchableText, filterTokens))
@@ -371,23 +371,7 @@ void CCombinedOverview::rebuildVisiblePreviews() {
     if (selectedIndex < 0 && !previews.empty())
         selectedIndex = 0;
 
-    refreshFilterMatches();
     damage();
-}
-
-void CCombinedOverview::refreshFilterMatches() {
-    for (auto& entry : workspaces) {
-        entry.hasMatch = false;
-        if (entry.item.placeholder || filterTokens.empty() || !entry.workspace)
-            continue;
-        for (const auto& window : allWindows) {
-            if (window.window && window.window->m_workspace == entry.workspace &&
-                Hypro::matchesQuery(window.searchableText, filterTokens)) {
-                entry.hasMatch = true;
-                break;
-            }
-        }
-    }
 }
 
 void CCombinedOverview::collectWorkspaces() {
@@ -424,6 +408,7 @@ void CCombinedOverview::collectWorkspaces() {
     workspaces.clear();
     workspaces.reserve(list.size() + 1);
     for (const auto& workspace : list) {
+        const auto source = workspace->m_monitor.lock();
         workspaces.push_back({
             .workspace = workspace,
             .item =
@@ -432,8 +417,9 @@ void CCombinedOverview::collectWorkspaces() {
                     .label   = workspaceLabel(workspace),
                     .active  = workspace == MONITOR->m_activeWorkspace,
                     .special = workspaceIsSpecial(workspace),
+                    .sourceAspect =
+                        source && source->m_size.y > 0 ? source->m_size.x / source->m_size.y : 0,
                 },
-            .hasMatch = false,
         });
     }
 
@@ -446,7 +432,6 @@ void CCombinedOverview::collectWorkspaces() {
                     .label       = "+",
                     .placeholder = true,
                 },
-            .hasMatch = false,
         });
     }
 
@@ -485,7 +470,6 @@ void CCombinedOverview::collectWorkspaces() {
                                                    tapeLayout, tapeScroll);
         updateTapeLayout();
     }
-    refreshFilterMatches();
 }
 
 void CCombinedOverview::updateTapeLayout() {
@@ -508,12 +492,7 @@ void CCombinedOverview::updateTapeLayout() {
 
     tapeLayout =
         Hypro::layoutWorkspaceTape(items, MONITOR->m_size.x, TOP, ASPECT, tapeOptions, tapeScroll);
-    const double CLAMPED = Hypro::clampWorkspaceTapeScroll(tapeScroll, tapeLayout);
-    if (std::abs(CLAMPED - tapeScroll) > 0.001) {
-        tapeScroll = CLAMPED;
-        tapeLayout = Hypro::layoutWorkspaceTape(items, MONITOR->m_size.x, TOP, ASPECT, tapeOptions,
-                                                tapeScroll);
-    }
+    tapeScroll = tapeLayout.scrollOffset;
 }
 
 void CCombinedOverview::updateGridLayout() {
@@ -717,7 +696,10 @@ bool CCombinedOverview::handleAxis(double delta) {
 
     // Any wheel/touchpad scroll pans the tape so touchpad-only users do not have to
     // keep the cursor over the tape.
-    tapeScroll = Hypro::clampWorkspaceTapeScroll(tapeScroll - delta * 48.0, tapeLayout);
+    const double next = Hypro::clampWorkspaceTapeScroll(tapeScroll + delta, tapeLayout);
+    if (next == tapeScroll)
+        return true;
+    tapeScroll = next;
     updateTapeLayout();
     damage();
     return true;
@@ -1083,7 +1065,7 @@ void CCombinedOverview::focusWindow(const PHLWINDOW& window, bool bring, bool re
         return;
 
     const auto FOCUSSTATE                  = Desktop::focusState();
-    const auto MONITOR                     = FOCUSSTATE->monitor();
+    const auto MONITOR                     = pMonitor.lock();
     const auto TARGET_WORKSPACE            = replaceInitial && initialFocusedWorkspace ?
         initialFocusedWorkspace :
         (MONITOR ? MONITOR->m_activeWorkspace : nullptr);
@@ -1112,7 +1094,7 @@ void CCombinedOverview::focusWindow(const PHLWINDOW& window, bool bring, bool re
     }
 
     // Clicking a window on another workspace must switch to that workspace first.
-    if (window->m_workspace && !workspaceIsSpecial(window->m_workspace)) {
+    if (window->m_workspace) {
         const auto TARGET_MONITOR = window->m_workspace->m_monitor.lock() ?
             window->m_workspace->m_monitor.lock() :
             pMonitor.lock();
@@ -1193,7 +1175,7 @@ void CCombinedOverview::damage() {
 }
 
 bool CCombinedOverview::backgroundBlurEnabled() const {
-    return *PBACKGROUNDBLUR() != 0;
+    return *PBACKGROUNDBLUR() > 0 && !occludesScene();
 }
 
 bool CCombinedOverview::occludesScene() const {
@@ -1336,6 +1318,8 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
     tapeFrames.reserve(tapeLayout.tiles.size());
     for (size_t i = 0; i < tapeLayout.tiles.size() && i < workspaces.size(); ++i) {
         auto       box = tapeLayout.tiles[i];
+        if (box.x + box.w + BORDER <= 0 || box.x - BORDER >= MONITOR->m_size.x)
+            continue;
         CBox       px  = toPixelBox(box, SCALE).round();
         const bool SELECTED =
             activeSelection == EActiveSelection::WORKSPACE && (int)i == selectedWorkspaceIndex;
@@ -1442,9 +1426,15 @@ void CCombinedOverview::drawBackground(Render::CRenderContext& ctx) {
     const double VISIBLE     = animationVisibleAmount();
     CRegion      FULL_DAMAGE = {0, 0, INT16_MAX, INT16_MAX};
     const auto   BG          = CHyprColor(static_cast<uint64_t>(*PBACKGROUND()));
-    Render::GL::gl()->renderRect(
-        ctx, CBox{{0, 0}, MONITOR->m_transformedSize}, multiplyAlpha(BG, VISIBLE),
-        {.damage = &FULL_DAMAGE, .blur = backgroundBlurEnabled(), .blurA = (float)VISIBLE});
+    const CBox   screen{{0, 0}, MONITOR->m_transformedSize};
+    const bool   blur = backgroundBlurEnabled() && VISIBLE > 0;
+    // Each live blur samples the current framebuffer. Apply the tint only once.
+    if (blur && *PBACKGROUNDBLUR() >= 2)
+        Render::GL::gl()->renderRect(
+            ctx, screen, CHyprColor(0.F, 0.F, 0.F, 0.F),
+            {.damage = &FULL_DAMAGE, .blur = true, .blurA = (float)VISIBLE});
+    Render::GL::gl()->renderRect(ctx, screen, multiplyAlpha(BG, VISIBLE),
+                                 {.damage = &FULL_DAMAGE, .blur = blur, .blurA = (float)VISIBLE});
 
     const int  BORDER = static_cast<int>(std::max<Config::INTEGER>(0, *PBORDERSIZE()));
 
@@ -1540,6 +1530,9 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
 
     if (SHOW_TEXT) {
         for (const auto& tile : frameTiles) {
+            if (tile.tilePx.w <= TEXT_PADDING * 2 + TEXT_FONT_SIZE ||
+                tile.tilePx.h <= TEXT_PADDING * 2 + TEXT_FONT_SIZE)
+                continue;
             const int MAX_WIDTH =
                 std::max(1, static_cast<int>(std::round(tile.tilePx.w - TEXT_PADDING * 2)));
             std::vector<std::string> lines;
@@ -1557,7 +1550,8 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
             if (!TEXT.texture)
                 continue;
             const double LABEL_SCALE =
-                std::min(1.0, std::max(0.0, tile.tilePx.w - TEXT_PADDING * 2) / TEXT.size.x);
+                std::min({1.0, (tile.tilePx.w - TEXT_PADDING * 2) / TEXT.size.x,
+                          (tile.tilePx.h - TEXT_PADDING * 2) / TEXT.size.y});
             const double W = TEXT.size.x * LABEL_SCALE;
             const double H = TEXT.size.y * LABEL_SCALE;
             CBox         labelBox{tile.tilePx.x + TEXT_PADDING,

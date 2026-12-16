@@ -49,24 +49,31 @@ namespace Hypro {
             return layout;
         }
 
-        layout.contentWidth = MARGIN * 2.0 + layout.tileWidth * static_cast<double>(COUNT) +
-            GAP * static_cast<double>(COUNT - 1);
-        layout.maxScroll = std::max(0.0, layout.contentWidth - VIEWPORT_W);
-
-        const double SCROLL = clampWorkspaceTapeScroll(scrollOffset, layout);
-        double       x      = layout.contentWidth <= VIEWPORT_W ?
-            (VIEWPORT_W - layout.contentWidth) / 2.0 + MARGIN :
-            MARGIN - SCROLL;
         layout.tiles.reserve(COUNT);
-        for (size_t i = 0; i < COUNT; ++i) {
-            layout.tiles.push_back({x, top, layout.tileWidth, layout.tileHeight});
-            x += layout.tileWidth + GAP;
+        double x = MARGIN;
+        for (const auto& item : items) {
+            const double width = nonNegative(item.sourceAspect) > 0 ?
+                clampToRange(layout.tileHeight * item.sourceAspect, options.minTileWidth,
+                             options.maxTileWidth) :
+                layout.tileWidth;
+            layout.tiles.push_back({x, top, width, layout.tileHeight});
+            x += width + GAP;
         }
+        layout.contentWidth = x - GAP + MARGIN;
+        layout.maxScroll    = std::max(0.0, layout.contentWidth - VIEWPORT_W);
+        layout.scrollOffset = clampWorkspaceTapeScroll(scrollOffset, layout);
+        const double offset =
+            std::max(0.0, (VIEWPORT_W - layout.contentWidth) / 2) - layout.scrollOffset;
+        for (auto& tile : layout.tiles)
+            tile.x += offset;
 
         return layout;
     }
 
     int workspaceTapeIndexAt(const SWorkspaceTapeLayout& layout, SPoint point) {
+        if (layout.maxScroll > 0 &&
+            (point.x < 0 || point.x >= layout.contentWidth - layout.maxScroll))
+            return -1;
         for (size_t i = 0; i < layout.tiles.size(); ++i) {
             if (layout.tiles[i].contains(point))
                 return static_cast<int>(i);
@@ -121,11 +128,9 @@ namespace Hypro {
             return;
 
         const SBox& TILE = layout.tiles[static_cast<size_t>(selected)];
-        if (TILE.x < 0.0)
-            scrollOffset += TILE.x;
-        else if (TILE.x + TILE.w > VIEWPORT_W)
-            scrollOffset += TILE.x + TILE.w - VIEWPORT_W;
-
-        scrollOffset = clampWorkspaceTapeScroll(scrollOffset, layout);
+        // Match WorkspaceMiniStripLayout: center the selection unless that
+        // would leave empty space beyond the first or last workspace.
+        scrollOffset = clampWorkspaceTapeScroll(
+            layout.scrollOffset + TILE.middle().x - VIEWPORT_W / 2, layout);
     }
 }

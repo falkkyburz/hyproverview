@@ -197,6 +197,9 @@ static void testNavigationKeys() {
            "shift+comma was captured by a plain tape binding");
     expect(nav(XKB_KEY_h, Hypro::MOD_SUPER) == EKeyAction::PASS,
            "super+h was captured by a plain binding");
+    expect(nav(XKB_KEY_Tab, 0) == EKeyAction::TOGGLE_FOCUS, "tab did not toggle focus");
+    expect(nav(XKB_KEY_ISO_Left_Tab, Hypro::MOD_SHIFT) == EKeyAction::TOGGLE_FOCUS,
+           "shift+tab did not toggle focus");
     expect(nav(XKB_KEY_Tab, Hypro::MOD_SUPER) == EKeyAction::PASS, "super+tab was captured");
     expect(nav(XKB_KEY_c, Hypro::MOD_CTRL) == EKeyAction::PASS,
            "unbound navigation key was captured");
@@ -293,8 +296,8 @@ static void testFilterKeys() {
            "ctrl+c leaked to the client in filter mode");
     expect(filter(XKB_KEY_q, Hypro::MOD_CTRL, false) == EKeyAction::SWALLOW,
            "ctrl+q leaked to the client in filter mode");
-    expect(filter(XKB_KEY_Tab, 0, false) == EKeyAction::SWALLOW,
-           "tab leaked to the client in filter mode");
+    expect(filter(XKB_KEY_Tab, 0, false) == EKeyAction::TOGGLE_FOCUS,
+           "tab did not toggle focus in filter mode");
     expect(filter(XKB_KEY_F5, 0, false) == EKeyAction::SWALLOW,
            "f5 leaked to the client in filter mode");
 }

@@ -7,7 +7,7 @@
     X(CIntValue, INTEGER, PMARGIN, "margin", "margin around the window grid", 48)                  \
     X(CColorValue, INTEGER, PBACKGROUND, "background", "overview background color", 0x66101014)    \
     X(CIntValue, INTEGER, PBACKGROUNDBLUR, "background_blur",                                      \
-      "blur the background behind the overview", 0)                                                \
+      "background blur applications (0, 1 or 2)", 2)                                               \
     X(CColorValue, INTEGER, PBORDER, "border_col", "window tile border color", 0x33FFFFFF)         \
     X(CColorValue, INTEGER, PHOVERBORDER, "hover_border_col", "selected window tile border color", \
       0xEE66CCFF)                                                                                  \
@@ -17,7 +17,7 @@
     X(CIntValue, INTEGER, PTAPEGAP, "tape_gap", "gap between workspace tape tiles", 12)            \
     X(CIntValue, INTEGER, PTAPEMARGIN, "tape_margin", "horizontal margin of the workspace tape",   \
       24)                                                                                          \
-    X(CIntValue, INTEGER, PTAPEHEIGHT, "tape_height", "workspace tape tile height", 120)            \
+    X(CIntValue, INTEGER, PTAPEHEIGHT, "tape_height", "workspace tape tile height", 120)           \
     X(CColorValue, INTEGER, PTAPEBACKGROUND, "tape_background", "workspace tape tile background",  \
       0xCC1A1A22)                                                                                  \
     X(CColorValue, INTEGER, PTAPEBORDER, "tape_border_col", "workspace tape tile border",          \

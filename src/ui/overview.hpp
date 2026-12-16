@@ -75,7 +75,6 @@ class CCombinedOverview {
     struct SWorkspaceEntry {
         PHLWORKSPACE              workspace;
         Hypro::SWorkspaceTapeItem item;
-        bool                      hasMatch = false;
     };
 
     struct SFrameTile {
@@ -103,7 +102,6 @@ class CCombinedOverview {
     void                      rebuildVisiblePreviews();
     void                      updateTapeLayout();
     void                      updateGridLayout();
-    void                      refreshFilterMatches();
     int                       hoveredWindowIndex() const;
     int                       hoveredWorkspaceIndex() const;
     void                      focusWindow(const PHLWINDOW& window, bool bring, bool replaceInitial);
@@ -127,7 +125,6 @@ class CCombinedOverview {
     std::vector<SWorkspaceEntry>          workspaces;
     std::vector<SFrameTile>               frameTiles;
     std::vector<STapeFrame>               tapeFrames;
-    std::vector<std::string>              filterTokens;
     std::optional<Hypro::SKeyBindings>    keyBindings;
     uint64_t                              keyBindingsGeneration = 0;
     Hypro::SWorkspaceTapeLayout           tapeLayout;

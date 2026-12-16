@@ -135,8 +135,23 @@ bool CCombinedOverview::handleKeyPress(const IKeyboard::SKeyEvent& event) {
     switch (ACTION) {
         case EKeyAction::PASS:
         case EKeyAction::SWALLOW: break;
-        case EKeyAction::LEFT: moveSelection(-1, 0); break;
-        case EKeyAction::RIGHT: moveSelection(1, 0); break;
+        case EKeyAction::TOGGLE_FOCUS:
+            if (activeSelection == EActiveSelection::WORKSPACE && !previews.empty())
+                moveSelection(0, 0);
+            else if (!workspaces.empty())
+                selectWorkspace(std::max(0, selectedWorkspaceIndex), false);
+            break;
+        case EKeyAction::LEFT:
+        case EKeyAction::RIGHT: {
+            const int delta = ACTION == EKeyAction::LEFT ? -1 : 1;
+            if (activeSelection == EActiveSelection::WORKSPACE || previews.empty())
+                selectWorkspace(Hypro::moveWorkspaceTapeSelection(selectedWorkspaceIndex,
+                                                                  (int)workspaces.size(), delta),
+                                false);
+            else
+                moveSelection(delta, 0);
+            break;
+        }
         case EKeyAction::UP: moveSelection(0, -1); break;
         case EKeyAction::DOWN: moveSelection(0, 1); break;
         case EKeyAction::WORKSPACE_LEFT: moveWorkspaceSelection(-1); break;
@@ -201,7 +216,10 @@ void handleOverviewButton(const IPointer::SButtonEvent& event, Event::SCallbackI
 bool handleOverviewAxis(const IPointer::SAxisEvent& event, Event::SCallbackInfo& info) {
     if (!g_pOverview || g_pOverview->isSuspended())
         return false;
-    const bool CONSUMED = g_pOverview->handleAxis(event.delta);
+    // Wheel steps are in v120 units. Preserve continuous touchpad motion
+    // on either axis instead of multiplying every pixel by a wheel step.
+    const double pixels   = event.deltaDiscrete ? event.deltaDiscrete / 120.0 * 96.0 : event.delta;
+    const bool   CONSUMED = g_pOverview->handleAxis(pixels);
     if (CONSUMED)
         info.cancelled = true;
     return CONSUMED;

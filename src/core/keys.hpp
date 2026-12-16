@@ -86,6 +86,7 @@ namespace Hypro {
 
     enum class EKeyAction : std::uint8_t {
         PASS,
+        TOGGLE_FOCUS,
         LEFT,
         RIGHT,
         WORKSPACE_LEFT,

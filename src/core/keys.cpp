@@ -185,8 +185,11 @@ namespace Hypro {
                            bool producesText) {
         const auto KEYSYM = pressed.keysym;
         const auto MODS   = pressed.mods;
+        const bool TAB    = (KEYSYM == XKB_KEY_Tab && MODS == 0) ||
+            ((KEYSYM == XKB_KEY_ISO_Left_Tab || KEYSYM == XKB_KEY_Tab) && MODS == MOD_SHIFT);
         if (!filterMode)
-            return firstMatch(NAVIGATION_RULES, bindings, pressed).value_or(EKeyAction::PASS);
+            return firstMatch(NAVIGATION_RULES, bindings, pressed)
+                .value_or(TAB ? EKeyAction::TOGGLE_FOCUS : EKeyAction::PASS);
 
         if (const auto ACTION = firstMatch(FILTER_RULES, bindings, pressed))
             return *ACTION;
@@ -198,6 +201,8 @@ namespace Hypro {
 
         if (const auto ACTION = firstMatch(FILTER_NAVIGATION_RULES, bindings, pressed))
             return *ACTION;
+        if (TAB)
+            return EKeyAction::TOGGLE_FOCUS;
 
         const bool GLOBAL_CHORD = (MODS & (MOD_ALT | MOD_SUPER)) != 0;
         if ((KEYSYM == XKB_KEY_BackSpace || KEYSYM == XKB_KEY_Delete) && !GLOBAL_CHORD)

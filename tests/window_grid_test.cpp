@@ -64,6 +64,26 @@ namespace {
         expect(tall.cols == 1 && tall.rows == 3, "tall area did not prefer a single column");
     }
 
+    void testDenseLayouts() {
+        const auto ten =
+            layoutWindowGrid(std::vector<SSize>(10, {1920, 1080}), {0, 156, 1920, 924}, {48, 24});
+        expect(ten.cols == 4 && ten.rows == 3 && ten.tiles.front().w > 430,
+               "widescreen previews wasted space in two rows");
+        for (const auto area : {SBox{0, 160, 768, 1200}, SBox{0, 160, 2560, 560}}) {
+            const auto grid =
+                layoutWindowGrid(std::vector<SSize>(501, {1600, 900}), area, {48, 24});
+            expect(grid.tiles.size() == 501, "dense grid lost windows");
+            for (int i = 0; i < 501; ++i) {
+                const auto& box = grid.tiles[i];
+                expect(box.x >= 0 && box.y >= area.y && box.x + box.w <= area.w &&
+                           box.y + box.h <= area.y + area.h,
+                       "dense tile outside monitor");
+                expect(windowGridIndexAt(grid, {box.x + box.w / 2, box.y + box.h / 2}) == i,
+                       "dense tile unreachable");
+            }
+        }
+    }
+
     void testLayoutInvariantsAndAspect() {
         const SBox               AREA{120.0, 80.0, 1600.0, 900.0};
         const SWindowGridOptions OPTIONS{20.0, 12.0};
@@ -213,11 +233,12 @@ namespace {
         expect(windowGridMoveSelection(3, 3, 6, 0, -1) == 2, "up from 3 did not land on 2");
         expect(windowGridMoveSelection(0, 3, 6, 0, 0) == 0, "zero move changed selection");
 
-        // Partial final row: row 0 is [0,1,2], row 1 only contains 3 at visual col 2.
+        // The only tile in the final row is centered below index 1.
         expect(windowGridMoveSelection(0, 3, 4, 0, 1) == 3,
                "missing down target did not fall back to last window");
         expect(windowGridMoveSelection(2, 3, 4, 0, 1) == 3, "down into partial row target failed");
-        expect(windowGridMoveSelection(3, 3, 4, 0, -1) == 2, "up from partial row failed");
+        expect(windowGridMoveSelection(3, 3, 4, 0, -1) == 1, "up from partial row failed");
+        expect(windowGridMoveSelection(8, 4, 10, 0, -1) == 6, "up from centered third row failed");
         expect(windowGridMoveSelection(3, 3, 4, -1, 0) == 3,
                "left into missing partial-row cell did not stay at last window");
 
@@ -311,6 +332,7 @@ namespace {
 int main() {
     testEmptyLayout();
     testLayoutDimensions();
+    testDenseLayouts();
     testLayoutInvariantsAndAspect();
     testExactTilePlacement();
     testPartialRowCentering();

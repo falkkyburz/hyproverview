@@ -12,6 +12,7 @@ namespace Hypro {
         bool        active      = false;
         bool        special     = false;
         bool        placeholder = false;
+        double      sourceAspect = 0.0; // fall back to the overview monitor
     };
 
     struct SWorkspaceTapeOptions {
@@ -28,6 +29,7 @@ namespace Hypro {
         double            tileHeight   = 0.0;
         double            contentWidth = 0.0;
         double            maxScroll    = 0.0;
+        double            scrollOffset = 0.0;
     };
 
     SWorkspaceTapeLayout layoutWorkspaceTape(const std::vector<SWorkspaceTapeItem>& items,

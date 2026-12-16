@@ -352,13 +352,24 @@ void render_window_at_box(CRenderContext& ctx, PHLWINDOW window, PHLMONITOR moni
     if (WINDOW_SIZE.x <= 0 || WINDOW_SIZE.y <= 0)
         return;
 
-    // Active transformers route the window through a separate pass at its real position,
-    // ignoring ignorePosition and the scale/translate below. Drop them for previews.
-    if (window->effects().hasActiveTransformers())
-        window->effects().reset();
-
     box.x -= monitor->m_position.x;
     box.y -= monitor->m_position.y;
+
+    // A transformed pass uses the real window position. Sample its main
+    // surface instead of resetting live effects on the owning monitor.
+    if (window->effects().hasActiveTransformers()) {
+        const auto surface  = window->wlSurface();
+        const auto resource = surface ? surface->resource() : nullptr;
+        if (!resource || !resource->m_current.texture)
+            return;
+        CTexPassElement::SRenderData data;
+        data.tex     = resource->m_current.texture;
+        data.box     = box.copy().scale(monitor->m_scale).round();
+        data.clipBox = clipPx.value_or(data.box);
+        data.a       = alpha;
+        IHyprRenderer::addPassElement(ctx, makeUnique<CTexPassElement>(std::move(data)));
+        return;
+    }
 
     const auto     PRESENTATION = window->presentation().renderPresentation();
     const float    SCALE        = box.w / WINDOW_SIZE.x;
@@ -466,12 +477,17 @@ void render_workspace_windows_at_box(CRenderContext& ctx, PHLMONITOR monitor,
                                      CBox box) {
     if (!monitor || !workspace || box.empty() || !Render::renderer())
         return;
-    if (workspace->m_monitor != monitor || monitor->m_size.x <= 1.0 || monitor->m_size.y <= 1.0)
+    const auto SOURCE = workspace->m_monitor.lock();
+    if (!SOURCE || SOURCE->m_size.x <= 1.0 || SOURCE->m_size.y <= 1.0)
         return;
 
+    // Fit the source's logical viewport into the destination's pixel tile.
+    const double scale = std::min(box.w / SOURCE->m_size.x, box.h / SOURCE->m_size.y);
+    const auto   size  = SOURCE->m_size * scale;
+    box                = CBox{box.pos() + (box.size() - size) / 2.0, size};
     // Draw the monitor's wallpaper/background layer scaled into the thumbnail first,
     // so empty workspaces (and uncovered areas) show wallpaper instead of transparency.
-    render_monitor_wallpaper_at_box(ctx, monitor, time, box);
+    render_monitor_wallpaper_at_box(ctx, SOURCE, time, box);
 
     // Compose the thumbnail from each window's goal geometry instead of rendering
     // the live workspace scene, so layout animations do not make thumbnails flicker.
@@ -490,10 +506,10 @@ void render_workspace_windows_at_box(CRenderContext& ctx, PHLMONITOR monitor,
             if (WB.w <= 1.0 || WB.h <= 1.0)
                 continue;
 
-            const double NX = (WB.x - monitor->m_position.x) / monitor->m_size.x;
-            const double NY = (WB.y - monitor->m_position.y) / monitor->m_size.y;
-            const double NW = WB.w / monitor->m_size.x;
-            const double NH = WB.h / monitor->m_size.y;
+            const double NX = (WB.x - SOURCE->m_position.x) / SOURCE->m_size.x;
+            const double NY = (WB.y - SOURCE->m_position.y) / SOURCE->m_size.y;
+            const double NW = WB.w / SOURCE->m_size.x;
+            const double NH = WB.h / SOURCE->m_size.y;
             if (NX + NW <= 0.0 || NY + NH <= 0.0 || NX >= 1.0 || NY >= 1.0)
                 continue;
 

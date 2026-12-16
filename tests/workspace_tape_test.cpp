@@ -32,6 +32,45 @@ namespace {
         return items;
     }
 
+    void testLongTape() {
+        const auto items  = makeItems(1000);
+        double     scroll = 0;
+        auto       layout = layoutWorkspaceTape(items, 800, 10, 1.5);
+        expect(workspaceTapeIndexAt(layout, {810, 20}) == -1, "hit beyond right monitor edge");
+        for (int index : {999, 500, 0}) {
+            ensureWorkspaceTapeSelectionVisible(index, 1000, layout, scroll);
+            layout           = layoutWorkspaceTape(items, 800, 10, 1.5, {}, scroll);
+            const auto& tile = layout.tiles[index];
+            if (index == 500)
+                expect(near(tile.middle().x, 400), "middle workspace should be centered");
+            expect(tile.x >= 0 && tile.x + tile.w <= 800, "selection not fully visible");
+            expect(workspaceTapeIndexAt(layout, {tile.x + 1, 20}) == index, "wrong scrolled index");
+            expect(workspaceTapeIndexAt(layout, {-20, 20}) == -1, "hit beyond left monitor edge");
+        }
+    }
+
+    void testMixedMonitorTape() {
+        auto items            = makeItems(3);
+        items[0].sourceAspect = 0.5;
+        items[1].sourceAspect = 2;
+        items[2].sourceAspect = 3;
+        const auto fit        = layoutWorkspaceTape(items, 1000, 0, 1);
+        expect(near(fit.tiles[0].w, 48) && near(fit.tiles[2].w, 288), "source aspect ratios");
+        expect(near(fit.tiles.front().x + fit.tiles.back().x + fit.tiles.back().w, 1000),
+               "mixed-width tape centered");
+        auto   layout = layoutWorkspaceTape(items, 300, 0, 1);
+        double scroll = 0;
+        ensureWorkspaceTapeSelectionVisible(1, 3, layout, scroll);
+        layout = layoutWorkspaceTape(items, 300, 0, 1, {}, scroll);
+        expect(near(layout.tiles[1].middle().x, 150), "mixed-width selection centered");
+        for (double delta : {50., -50.}) {
+            scroll += delta;
+            layout = layoutWorkspaceTape(items, 300, 0, 1, {}, scroll);
+            expect(near(layout.tiles[1].middle().x, delta > 0 ? 100 : 150),
+                   "manual pan in both directions");
+        }
+    }
+
     void testTileWidthClamping() {
         const auto            ITEMS = makeItems(1);
 
@@ -213,8 +252,7 @@ namespace {
 
         double scroll2 = 0.0;
         ensureWorkspaceTapeSelectionVisible(3, 4, LAYOUT, scroll2);
-        // tile 3 base x = 20 + 3*160 = 500, right = 650, viewport = 400
-        expect(near(scroll2, 250.0), "scrolls minimally so last item right edge is visible");
+        expect(near(scroll2, 270.0), "last item clamps to right margin");
         expect(scroll2 <= LAYOUT.maxScroll + 1e-9, "ensure clamps to maxScroll");
         const auto LAYOUT3 = layoutWorkspaceTape(ITEMS, 400.0, 0.0, 1.5, options, scroll2);
         expect(LAYOUT3.tiles[3].x >= -1e-9 &&
@@ -224,20 +262,17 @@ namespace {
         const auto SCROLLED_LAYOUT = layoutWorkspaceTape(ITEMS, 400.0, 0.0, 1.5, options, 250.0);
         double     scroll3         = 250.0;
         ensureWorkspaceTapeSelectionVisible(0, 4, SCROLLED_LAYOUT, scroll3);
-        // tile 0 x = 20 - 250 = -230; new scroll = 250 + (-230) = 20
-        expect(near(scroll3, 20.0), "scrolls minimally left to reveal first item");
+        expect(near(scroll3, 0.0), "first item clamps to left margin");
         const auto LAYOUT0 = layoutWorkspaceTape(ITEMS, 400.0, 0.0, 1.5, options, scroll3);
         expect(LAYOUT0.tiles[0].x >= -1e-9, "first item left edge visible after ensure");
 
         double scroll4 = 270.0;
         ensureWorkspaceTapeSelectionVisible(2, 4, SCROLLED_LAYOUT, scroll4);
-        // tile 2 at scroll 250: x = 20+320-250 = 90, right=240, fully visible -> unchanged
-        expect(near(scroll4, 270.0), "already visible item leaves clamped scroll unchanged");
+        expect(near(scroll4, 215.0), "already visible item moves to center");
 
         double scrollPartial = 250.0;
         ensureWorkspaceTapeSelectionVisible(1, 4, SCROLLED_LAYOUT, scrollPartial);
-        // tile 1 at scroll 250: x = -70, partially clipped -> minimal scroll left to x = 0
-        expect(near(scrollPartial, 180.0), "partially clipped item scrolls minimally into view");
+        expect(near(scrollPartial, 55.0), "partially clipped item moves to center");
 
         double scroll5 = 50.0;
         ensureWorkspaceTapeSelectionVisible(10, 4, LAYOUT, scroll5);
@@ -252,6 +287,8 @@ namespace {
 
 int main() {
     testTileWidthClamping();
+    testLongTape();
+    testMixedMonitorTape();
     testLayoutGeometry();
     testPlaceholdersAndEmpty();
     testHitTesting();
