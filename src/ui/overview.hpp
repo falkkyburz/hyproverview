@@ -1,4 +1,5 @@
 #pragma once
+#include "core/privacy.hpp"
 
 #define WLR_USE_UNSTABLE
 
@@ -123,7 +124,7 @@ class CCombinedOverview {
 
     Hypro::CMruOrder                      mruOrder;
     std::string                           windowOrder;
-    bool                                  currentMonitorOnly = false;
+    Hypro::CMonitorScope                  monitorScope;
     bool                                  navigationWrap     = false;
     std::string                           animationStyle;
     std::vector<SWindowEntry>             allWindows;
@@ -197,3 +198,4 @@ void handleOverviewKey(const IKeyboard::SKeyEvent& event, Event::SCallbackInfo& 
 void handleOverviewButton(const IPointer::SButtonEvent& event, Event::SCallbackInfo& info);
 bool handleOverviewAxis(const IPointer::SAxisEvent& event, Event::SCallbackInfo& info);
 void resetOverviewInput();
+void clearConsumedInput();

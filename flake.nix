@@ -53,16 +53,14 @@
       };
     in {
       hyproverview = self.packages.${system}.default;
-      unit-tests = pkgs.runCommand "hyproverview-unit-tests" {
+      unit-tests = self.packages.${system}.default.overrideAttrs (old: {
         inherit src;
-        nativeBuildInputs = [pkgs.cmake pkgs.gcc pkgs.pkg-config];
-        buildInputs = [pkgs.libxkbcommon pkgs.cairo pkgs.pango];
-      } ''
-        cmake -S "$src" -B build -DBUILD_TESTING=ON
-        cmake --build build -j2
-        ctest --test-dir build --output-on-failure
-        touch "$out"
-      '';
+        cmakeFlags = (old.cmakeFlags or []) ++ ["-DBUILD_TESTING=ON" "-DHYPRO_SANITIZE=ON" "-DCMAKE_CXX_FLAGS_RELEASE=-O0"];
+        doCheck = true;
+        checkPhase = ''
+          ctest --output-on-failure
+        '';
+      });
     });
   };
 }

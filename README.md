@@ -13,8 +13,8 @@
 - clicking a workspace tile closes the overview and switches its owning monitor to that workspace
 - clicking a window tile closes the overview, switches to that window's workspace, and focuses the window
 
-The overview opens on the focused monitor and by default includes windows and
-workspaces from all monitors. Live thumbnails fit each source monitor's aspect ratio into
+The overview opens on the focused monitor and by default includes only that
+monitor's windows and workspaces. Live thumbnails fit each source monitor's aspect ratio into
 the tape. Only visible tiles are rendered. The grid displays at most `max_windows`
 previews (default 64, clamped to 1-128); filtering still searches every window, and a
 "Showing X of Y" prompt notes when results are truncated. The grid chooses the row and column
@@ -35,6 +35,17 @@ the monitor's scale factor. Window tiles use the scaled
 render hooks from `hyprwinview`. Higher-fidelity cached workspace thumbnails can
 be added later behind the same UI. The plugin is based on ideas and code from the
 abandoned Hyprland overview PR (#15898) and `hyprwinview`; see `licenses/`.
+
+## Privacy and screen sharing
+
+When sharing a monitor, everyone watching may see previews, titles and filter
+text from the overview, including inactive workspaces on that monitor.
+`monitor_scope = "all"` also brings in other monitors. Disabling live tape
+previews does **not** hide the window grid. Share a single application or
+pause sharing before opening the overview if other content is sensitive.
+
+Session lock dismisses the overview immediately. Unlocking does not restore
+the overview or its search. The plugin does not log filter text.
 
 ## Install and update with hyprpm
 
@@ -60,6 +71,14 @@ cmake --build build -j2
 ```
 
 Hyprland 0.57 removed plugin string dispatchers, so use the Lua API.
+
+For a build using the pinned Hyprland and toolchain, run
+`nix build --no-update-lock-file .#default`. Repeat with `--rebuild` to
+compare the output. The plugin must match the running compositor's ABI.
+Use `nix build -L .#checks.x86_64-linux.unit-tests` for a sanitizer build
+and tests, or configure CMake with `-DHYPRO_SANITIZE=ON -DBUILD_TESTING=ON`
+in a separate build directory and run `ctest --test-dir <directory>`.
+See [compositor integration tests](tests/integration.md) for runtime checks.
 
 ## Lua API
 
@@ -150,7 +169,7 @@ with `hyprctl getoption plugin:hyproverview:window_order`.
 
 ### Scope, ordering and opening selection
 
-`monitor_scope = "all"` includes every monitor (default). `"current"` restricts
+`monitor_scope = "all"` includes every monitor. `"current"` (default) restricts
 both the window grid and the workspace tape to the monitor where the overview
 opened. The `other-workspaces` option still excludes that monitor's current
 workspace from the grid.
@@ -250,7 +269,7 @@ hl.config({
         hyproverview = {
             window_order = "mru",
             initial_selection = "auto",
-            monitor_scope = "all",
+            monitor_scope = "current",
             navigation_wrap = 1,
             animation = "workspace_zoom",
             gap_size = 20,

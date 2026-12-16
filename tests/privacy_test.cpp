@@ -1,0 +1,33 @@
+#include "core/privacy.hpp"
+
+#include <cassert>
+#include <memory>
+
+int main() {
+    const auto first = std::make_shared<int>(1);
+    const auto second = std::make_shared<int>(2);
+    std::weak_ptr<int> owner = second;
+    const Hypro::CMonitorScope local;
+    assert(!local.includes(first, owner.lock()));
+    assert(local.includes(second, owner.lock()));
+    owner = first;
+    assert(local.includes(first, owner.lock()));
+    assert(!local.includes(second, owner.lock()));
+    for (const auto setting : {"current", "", "invalid", "all monitors"})
+        assert(!Hypro::CMonitorScope(setting).includes(first, second));
+
+    const Hypro::CMonitorScope global(" ALL ");
+    assert(global.includes(first, second));
+    owner.reset();
+    assert(!global.includes(first, owner.lock()));
+    assert(!global.includes(owner.lock(), second));
+    assert(!local.includes(owner.lock(), owner.lock()));
+
+    std::string query(256, 'x');
+    Hypro::discardQuery(query);
+    assert(query.empty());
+    query = "new";
+    Hypro::discardQuery(query);
+    Hypro::discardQuery(query);
+    assert(query.empty());
+}

@@ -1,4 +1,5 @@
 #include "dispatcher.hpp"
+#include "session.hpp"
 
 #include <hyprland/src/desktop/state/FocusState.hpp>
 
@@ -30,6 +31,8 @@ namespace {
 }
 
 SDispatchResult runHyproCommand(const Hypro::SOverviewCommand& command) {
+    if (!overviewSessionAllowed())
+        return {.success = false, .error = "overview unavailable while locked"};
     using Hypro::EOverviewAction;
 
     switch (command.action) {

@@ -11,6 +11,12 @@ project(hyproverview
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+option(HYPRO_SANITIZE "Enable ASan and UBSan for the plugin and tests" OFF)
+if(HYPRO_SANITIZE)
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
 file(GLOB_RECURSE SRC CONFIGURE_DEPENDS "src/*.cpp")
 list(FILTER SRC EXCLUDE REGEX "/src/core/")
 
@@ -53,7 +59,7 @@ if(BUILD_TESTING)
         get_filename_component(TEST_NAME "${TEST_SOURCE}" NAME_WE)
         add_executable(${TEST_NAME} "${TEST_SOURCE}")
         target_link_libraries(${TEST_NAME} PRIVATE hyproverview_core)
-        target_compile_options(${TEST_NAME} PRIVATE -Wall -Wextra -Werror)
+        target_compile_options(${TEST_NAME} PRIVATE -Wall -Wextra -Werror -UNDEBUG)
         add_test(NAME ${TEST_NAME} COMMAND ${TEST_NAME})
     endforeach()
 endif()

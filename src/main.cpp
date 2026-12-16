@@ -11,6 +11,8 @@
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
+#include <hyprland/src/sessionLock/SessionLockManager.hpp>
+#include "session.hpp"
 
 #include <stdexcept>
 #include <string>
@@ -23,6 +25,7 @@
 #include "ui/overview.hpp"
 
 static CHyprSignalListener renderStage;
+static CHyprSignalListener sessionLocked;
 static CHyprSignalListener monitorRemoved;
 static CHyprSignalListener configPreReload;
 static CHyprSignalListener configReloaded;
@@ -37,6 +40,20 @@ static bool                swipeOpenTracking   = false;
 static bool                swipeOpenedOverview = false;
 static uint32_t            swipeOpenFingers    = 0;
 static Vector2D            swipeOpenAccum;
+
+bool overviewSessionAllowed() {
+    const auto& manager = SessionLock::mgr();
+    return manager && !manager->isSessionLocked();
+}
+
+static void discardSessionState() {
+    swipeOpenTracking = swipeOpenedOverview = false;
+    swipeOpenFingers = 0;
+    swipeOpenAccum = {};
+    clearConsumedInput();
+    if (g_pOverview)
+        closeOverviewImmediately();
+}
 
 APICALL EXPORT std::string PLUGIN_API_VERSION() {
     return HYPRLAND_API_VERSION;
@@ -70,6 +87,10 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     HYPRO_SETTINGS(REGISTER_SETTING)
 #undef REGISTER_SETTING
 
+    if (!SessionLock::mgr())
+        throw std::runtime_error("[hyproverview] Session lock manager unavailable");
+    sessionLocked = SessionLock::mgr()->m_events.lock.listen(discardSessionState);
+
     if (!initializeRenderHooks()) {
         HyprlandAPI::addNotification(PHANDLE,
                                      "[hyproverview] Failed to install required render hooks",
@@ -82,7 +103,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
             if (event.stage != RENDER_LAST_MOMENT || !event.context)
                 return;
 
-            if (!g_pOverview)
+            if (!overviewActive())
                 return;
 
             if (event.monitor && g_pOverview->pMonitor == event.monitor)
@@ -106,21 +127,24 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
     keyboardKey = Event::bus()->m_events.input.keyboard.key.listen(
         [](const IKeyboard::SKeyEvent& event, Event::SCallbackInfo& info) {
-            handleOverviewKey(event, info);
+            if (overviewSessionAllowed())
+                handleOverviewKey(event, info);
         });
     mouseButton = Event::bus()->m_events.input.mouse.button.listen(
         [](const IPointer::SButtonEvent& event, Event::SCallbackInfo& info) {
-            handleOverviewButton(event, info);
+            if (overviewSessionAllowed())
+                handleOverviewButton(event, info);
         });
     mouseAxis = Event::bus()->m_events.input.mouse.axis.listen(
         [](const IPointer::SAxisEvent& event, Event::SCallbackInfo& info) {
-            handleOverviewAxis(event, info);
+            if (overviewSessionAllowed())
+                handleOverviewAxis(event, info);
         });
     swipeBegin = Event::bus()->m_events.gesture.swipe.begin.listen(
         [](const IPointer::SSwipeBeginEvent& event, Event::SCallbackInfo& info) {
             // With the built-in gesture disabled, leave all swipes to Hyprland so
             // user-configured hl.gesture callbacks can drive the overview.
-            if (*HyproConfig::PGESTUREOPEN() == 0)
+            if (!overviewSessionAllowed() || *HyproConfig::PGESTUREOPEN() == 0)
                 return;
 
             if (g_pOverview && !g_pOverview->isSuspended()) {
@@ -140,7 +164,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         });
     swipeUpdate = Event::bus()->m_events.gesture.swipe.update.listen(
         [](const IPointer::SSwipeUpdateEvent& event, Event::SCallbackInfo& info) {
-            if (*HyproConfig::PGESTUREOPEN() == 0)
+            if (!overviewSessionAllowed() || *HyproConfig::PGESTUREOPEN() == 0)
                 return;
 
             if (g_pOverview && !g_pOverview->isSuspended()) {
@@ -173,7 +197,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         });
     swipeEnd = Event::bus()->m_events.gesture.swipe.end.listen(
         [](const IPointer::SSwipeEndEvent& event, Event::SCallbackInfo& info) {
-            if (*HyproConfig::PGESTUREOPEN() == 0)
+            if (!overviewSessionAllowed() || *HyproConfig::PGESTUREOPEN() == 0)
                 return;
 
             if (g_pOverview) {
@@ -201,6 +225,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {
+    sessionLocked.reset();
     renderStage.reset();
     monitorRemoved.reset();
     configPreReload.reset();

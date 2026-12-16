@@ -1,4 +1,5 @@
 #include "render.hpp"
+#include "session.hpp"
 
 #include <dlfcn.h>
 
@@ -657,7 +658,7 @@ bool overviewActiveForMonitor(PHLMONITOR monitor) {
     if (!monitor)
         return false;
     const auto ACTIVE = g_overviewMonitor.lock();
-    return ACTIVE != nullptr && ACTIVE == monitor;
+    return ACTIVE != nullptr && ACTIVE == monitor && overviewSessionAllowed();
 }
 
 void setOverviewRenderCallback(OverviewRenderCallback callback) {

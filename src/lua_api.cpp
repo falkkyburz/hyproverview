@@ -11,7 +11,7 @@
 int luaHyproNavigate(lua_State* L) {
     const std::string_view direction = luaL_checkstring(L, 1);
     auto*                  overview  = g_pOverview.get();
-    if (!overview || overview->isClosing())
+    if (!overviewActive() || overview->isClosing() || overview->isSuspended())
         return 0;
     if (direction == "left")
         overview->moveSelection(-1, 0);

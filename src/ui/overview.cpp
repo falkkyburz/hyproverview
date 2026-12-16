@@ -57,6 +57,7 @@
 #include "core/window_grid.hpp"
 #include "globals.hpp"
 #include "render/labels.hpp"
+#include "session.hpp"
 #include "render/render.hpp"
 #include "settings.hpp"
 
@@ -174,7 +175,7 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
         (pMonitor ? pMonitor->m_activeWorkspace : nullptr);
 
     windowOrder        = trimmedLower(configStringOr(PWINDOWORDER(), "natural"));
-    currentMonitorOnly = trimmedLower(configStringOr(PMONITORSCOPE(), "all")) == "current";
+    monitorScope = Hypro::CMonitorScope(configStringOr(PMONITORSCOPE(), "current"));
     navigationWrap     = *PNAVIGATIONWRAP() != 0;
     animationStyle     = trimmedLower(configStringOr(PANIMATION(), "fade_scale"));
     auto initial       = trimmedLower(configStringOr(PINITIALSELECTION(), "auto"));
@@ -342,6 +343,7 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
 }
 
 CCombinedOverview::~CCombinedOverview() {
+    Hypro::discardQuery(filterQuery);
     if (cursorOverrideSet)
         Pointer::Cursor::overrideController()->unsetOverride(
             Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
@@ -366,7 +368,7 @@ void CCombinedOverview::collectWindows() {
     for (const auto& window : Desktop::windowState()->windows()) {
         if (!previewableWindow(window))
             continue;
-        if (currentMonitorOnly && window->m_workspace->m_monitor.lock() != monitor)
+        if (!monitorScope.includes(monitor, window->m_workspace->m_monitor.lock()))
             continue;
         if (!options.includeCurrentWorkspace && CURRENT_WORKSPACE &&
             window->m_workspace == CURRENT_WORKSPACE)
@@ -460,7 +462,7 @@ void CCombinedOverview::collectWorkspaces() {
     for (PHLWORKSPACE workspace : State::Workspace::state()->workspacesCopy()) {
         if (!workspace)
             continue;
-        if (currentMonitorOnly && workspace->m_monitor.lock() != MONITOR)
+        if (!monitorScope.includes(MONITOR, workspace->m_monitor.lock()))
             continue;
         if (workspaceIsSpecial(workspace) && *PTAPESHOWSPECIALS() == 0)
             continue;
@@ -1123,7 +1125,8 @@ void CCombinedOverview::stopKeyRepeat() {
 void CCombinedOverview::setFilterQuery(std::string query) {
     if (filterQuery == query)
         return;
-    filterQuery = std::move(query);
+    Hypro::discardQuery(filterQuery);
+    filterQuery.swap(query);
     rebuildVisiblePreviews();
 }
 
@@ -1237,6 +1240,9 @@ void CCombinedOverview::close(bool focusSelection, bool bringSelection,
         cursorOverrideSet = false;
     }
 
+    Hypro::discardQuery(filterQuery);
+    filterMode = false;
+    labels.clear();
     closing            = true;
     animationStartedAt = Time::steadyNow();
     drag.cancel();
@@ -1287,7 +1293,7 @@ bool CCombinedOverview::isClosing() const {
 }
 
 bool CCombinedOverview::isSuspended() const {
-    return overlaySuspended;
+    return overlaySuspended || !overviewSessionAllowed();
 }
 
 bool CCombinedOverview::hasOverlaySurface() const {
@@ -1411,8 +1417,13 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
 
     frameTiles.clear();
     frameTiles.reserve(previews.size());
+    // A workspace can move between collecting previews and drawing a frame.
+    const auto inScope = [&](const PHLWINDOW& window) {
+        return previewableWindow(window) &&
+            monitorScope.includes(MONITOR, window->m_workspace->m_monitor.lock());
+    };
     for (size_t i = 0; i < previews.size() && i < gridLayout.tiles.size(); ++i) {
-        if (!previewableWindow(previews[i].window))
+        if (!inScope(previews[i].window))
             continue;
         auto  box   = gridLayout.tiles[i];
         float alpha = static_cast<float>(VISIBLE);
@@ -1448,6 +1459,10 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
     tapeFrames.clear();
     tapeFrames.reserve(tapeLayout.tiles.size());
     for (size_t i = 0; i < tapeLayout.tiles.size() && i < workspaces.size(); ++i) {
+        const auto& workspace = workspaces[i].workspace;
+        if (!workspaces[i].item.placeholder &&
+            (!workspace || !monitorScope.includes(MONITOR, workspace->m_monitor.lock())))
+            continue;
         auto box = tapeLayout.tiles[i];
         if (box.x + box.w + BORDER <= 0 || box.x - BORDER >= MONITOR->m_size.x)
             continue;
@@ -1488,7 +1503,7 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
         render_window_at_box(ctx, tile.window, MONITOR, NOW, globalLogical, tile.alpha);
     }
 
-    if (drag.dragging() && dragWindow) {
+    if (drag.dragging() && inScope(dragWindow)) {
         const auto   WIN_SIZE = stableWindowSize(dragWindow);
         const double W = std::min(MONITOR->m_size.x * 0.24, std::max(120.0, WIN_SIZE.x * 0.5));
         const double H = W * std::max(0.1, WIN_SIZE.y / std::max(1.0, WIN_SIZE.x));
@@ -1770,7 +1785,7 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
 }
 
 bool overviewActive() {
-    return g_pOverview != nullptr;
+    return g_pOverview != nullptr && overviewSessionAllowed();
 }
 
 void closeOverviewImmediately() {

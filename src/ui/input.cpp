@@ -250,6 +250,10 @@ bool handleOverviewAxis(const IPointer::SAxisEvent& event, Event::SCallbackInfo&
 
 void resetOverviewInput() {
     g_keyOverrides.reset();
+    clearConsumedInput();
+}
+
+void clearConsumedInput() {
     g_consumedKeys.clear();
     g_consumedButtons.clear();
 }
