@@ -24,10 +24,8 @@ namespace {
     }
 
     void closeWithSelection(bool bring, bool replaceInitial) {
-        if (auto* overview = interactiveOverview()) {
-            overview->selectHoveredWindow();
-            overview->close(true, bring, replaceInitial);
-        }
+        if (auto* overview = interactiveOverview())
+            overview->activateSelection(bring, replaceInitial);
     }
 }
 

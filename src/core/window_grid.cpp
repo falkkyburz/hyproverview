@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <numeric>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -164,6 +165,37 @@ namespace Hypro {
         return std::ranges::all_of(tokens, [&searchableLower](const std::string& token) {
             return searchableLower.find(token) != std::string::npos;
         });
+    }
+
+    void CMruOrder::remember(uint64_t id) {
+        ranks.try_emplace(id, ranks.size());
+    }
+
+    int CMruOrder::previous(const std::vector<uint64_t>& ids,
+                            std::optional<uint64_t>      current) const {
+        int  selected = -1;
+        auto best     = ranks.size();
+        for (std::size_t i = 0; i < ids.size(); ++i) {
+            if (ids[i] == current)
+                continue;
+            const auto it   = ranks.find(ids[i]);
+            const auto rank = it == ranks.end() ? ranks.size() : it->second;
+            if (selected < 0 || rank < best) {
+                best     = rank;
+                selected = static_cast<int>(i);
+            }
+        }
+        return selected >= 0 || ids.empty() ? selected : 0;
+    }
+
+    std::vector<std::size_t> CMruOrder::order(const std::vector<uint64_t>& ids) {
+        // Windows first seen after opening go at the end, in discovery order.
+        for (const auto id : ids)
+            remember(id);
+        std::vector<std::size_t> indices(ids.size());
+        std::iota(indices.begin(), indices.end(), 0);
+        std::ranges::sort(indices, {}, [&](std::size_t i) { return ranks.at(ids[i]); });
+        return indices;
     }
 
     std::vector<std::size_t> stableGroupOrder(const std::vector<std::string>& keys) {

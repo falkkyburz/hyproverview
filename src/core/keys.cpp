@@ -65,6 +65,7 @@ namespace Hypro {
             SKeyRule{EKeySet::DEFAULT_ACTION, EKeyAction::DEFAULT_ACTION},
             SKeyRule{EKeySet::CLOSE, EKeyAction::CLOSE},
             SKeyRule{EKeySet::FILTER_TOGGLE, EKeyAction::TOGGLE_FILTER},
+            SKeyRule{EKeySet::TOGGLE_FOCUS, EKeyAction::TOGGLE_FOCUS},
         };
 
         constexpr std::array FILTER_RULES = {
@@ -86,6 +87,7 @@ namespace Hypro {
             SKeyRule{EKeySet::FILTER_RIGHT, EKeyAction::RIGHT},
             SKeyRule{EKeySet::FILTER_UP, EKeyAction::UP},
             SKeyRule{EKeySet::FILTER_DOWN, EKeyAction::DOWN},
+            SKeyRule{EKeySet::TOGGLE_FOCUS, EKeyAction::TOGGLE_FOCUS},
         };
 
         bool isModifierKeysym(xkb_keysym_t keysym) {
@@ -164,7 +166,8 @@ namespace Hypro {
         constexpr std::uint32_t HANDLED_MODS = MOD_SHIFT | MOD_CTRL | MOD_ALT | MOD_SUPER;
         const auto              LOWER        = xkb_keysym_to_lower(pressed.keysym);
         return std::ranges::any_of(chords[static_cast<std::size_t>(set)], [&](const SKeyChord& c) {
-            return c.keysym == LOWER && c.mods == (pressed.mods & HANDLED_MODS);
+            const bool shiftedTab = LOWER == XKB_KEY_ISO_Left_Tab && c.keysym == XKB_KEY_Tab;
+            return (c.keysym == LOWER || shiftedTab) && c.mods == (pressed.mods & HANDLED_MODS);
         });
     }
 
@@ -185,11 +188,8 @@ namespace Hypro {
                            bool producesText) {
         const auto KEYSYM = pressed.keysym;
         const auto MODS   = pressed.mods;
-        const bool TAB    = (KEYSYM == XKB_KEY_Tab && MODS == 0) ||
-            ((KEYSYM == XKB_KEY_ISO_Left_Tab || KEYSYM == XKB_KEY_Tab) && MODS == MOD_SHIFT);
         if (!filterMode)
-            return firstMatch(NAVIGATION_RULES, bindings, pressed)
-                .value_or(TAB ? EKeyAction::TOGGLE_FOCUS : EKeyAction::PASS);
+            return firstMatch(NAVIGATION_RULES, bindings, pressed).value_or(EKeyAction::PASS);
 
         if (const auto ACTION = firstMatch(FILTER_RULES, bindings, pressed))
             return *ACTION;
@@ -201,8 +201,6 @@ namespace Hypro {
 
         if (const auto ACTION = firstMatch(FILTER_NAVIGATION_RULES, bindings, pressed))
             return *ACTION;
-        if (TAB)
-            return EKeyAction::TOGGLE_FOCUS;
 
         const bool GLOBAL_CHORD = (MODS & (MOD_ALT | MOD_SUPER)) != 0;
         if ((KEYSYM == XKB_KEY_BackSpace || KEYSYM == XKB_KEY_Delete) && !GLOBAL_CHORD)

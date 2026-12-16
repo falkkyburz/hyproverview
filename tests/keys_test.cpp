@@ -46,6 +46,7 @@ static KeySetArray<std::string> configuredKeys() {
         "down,ctrl+n,ctrl+s,super+s",
         "comma",
         "period",
+        "tab,shift+tab",
     };
 }
 
@@ -108,7 +109,7 @@ static void testKeyChords() {
 }
 
 static void testKeySetMetadata() {
-    static_assert(Hypro::KEY_SET_COUNT == 18, "expected 18 key sets");
+    static_assert(Hypro::KEY_SET_COUNT == 19, "expected 19 key sets");
     static_assert(static_cast<std::size_t>(EKeySet::TAPE_LEFT) == 16);
     static_assert(static_cast<std::size_t>(EKeySet::TAPE_RIGHT) == 17);
 
@@ -201,6 +202,14 @@ static void testNavigationKeys() {
     expect(nav(XKB_KEY_ISO_Left_Tab, Hypro::MOD_SHIFT) == EKeyAction::TOGGLE_FOCUS,
            "shift+tab did not toggle focus");
     expect(nav(XKB_KEY_Tab, Hypro::MOD_SUPER) == EKeyAction::PASS, "super+tab was captured");
+    auto custom                                             = configuredKeys();
+    custom[static_cast<std::size_t>(EKeySet::TOGGLE_FOCUS)] = "ctrl+t";
+    const auto remapped = Hypro::compileKeyBindings(Hypro::resolveKeySpecs({}, custom, ""));
+    expect(Hypro::classifyKey(remapped, false, {XKB_KEY_Tab, 0}, false) == EKeyAction::PASS,
+           "remapping focus left Tab bound");
+    expect(Hypro::classifyKey(remapped, true, {XKB_KEY_t, Hypro::MOD_CTRL}, false) ==
+               EKeyAction::TOGGLE_FOCUS,
+           "custom focus chord failed in filter mode");
     expect(nav(XKB_KEY_c, Hypro::MOD_CTRL) == EKeyAction::PASS,
            "unbound navigation key was captured");
 

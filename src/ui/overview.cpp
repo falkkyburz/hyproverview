@@ -17,6 +17,7 @@
 #include <hyprland/src/animation/WorkspaceAnimationController.hpp>
 #include <hyprland/src/config/ConfigManager.hpp>
 #include <hyprland/src/desktop/DesktopTypes.hpp>
+#include <hyprland/src/desktop/history/WindowHistoryTracker.hpp>
 #include <hyprland/src/desktop/state/FocusState.hpp>
 #include <hyprland/src/desktop/state/GlobalWindowController.hpp>
 #include <hyprland/src/desktop/state/WindowState.hpp>
@@ -153,20 +154,45 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
         initialFocusedWindow->m_workspace :
         (pMonitor ? pMonitor->m_activeWorkspace : nullptr);
 
+    windowOrder  = trimmedLower(configStringOr(PWINDOWORDER(), "natural"));
+    auto initial = trimmedLower(configStringOr(PINITIALSELECTION(), "auto"));
+    if (initial == "auto")
+        initial = windowOrder == "mru" ? "previous" : "pointer";
+    if (windowOrder == "mru" || initial == "previous") {
+        // Hyprland stores focus history oldest first. Snapshot it only on open.
+        if (const auto& tracker = Desktop::History::windowTracker()) {
+            for (const auto& ref : tracker->fullHistory() | std::views::reverse) {
+                if (const auto window = ref.lock())
+                    mruOrder.remember(window->metadata().stableID());
+            }
+        }
+    }
+
     collectWindows();
     rebuildVisiblePreviews();
     collectWorkspaces();
 
     pointerPosLocal   = Input::mgr()->getMouseCoordsInternal() - pMonitor->m_position;
     lastMousePosLocal = pointerPosLocal;
-    if (const auto TAPE_INDEX = hoveredWorkspaceIndex(); TAPE_INDEX >= 0) {
-        activeSelection        = EActiveSelection::WORKSPACE;
-        selectedWorkspaceIndex = TAPE_INDEX;
-    } else {
-        activeSelection = EActiveSelection::WINDOW;
-        selectedIndex   = hoveredWindowIndex();
-        if (selectedIndex < 0 && !previews.empty())
-            selectedIndex = 0;
+    if (initial == "previous") {
+        std::vector<uint64_t> ids;
+        for (const auto& entry : previews)
+            ids.push_back(entry.window->metadata().stableID());
+        selectedIndex = mruOrder.previous(
+            ids,
+            initialFocusedWindow ? std::optional{initialFocusedWindow->metadata().stableID()} :
+                                   std::nullopt);
+    } else if (initial == "current") {
+        for (size_t i = 0; i < previews.size(); ++i) {
+            if (previews[i].window == initialFocusedWindow)
+                selectedIndex = static_cast<int>(i);
+        }
+    } else if (initial != "first") {
+        if (const auto index = hoveredWorkspaceIndex(); index >= 0) {
+            activeSelection        = EActiveSelection::WORKSPACE;
+            selectedWorkspaceIndex = index;
+        } else if (const auto index = hoveredWindowIndex(); index >= 0)
+            selectedIndex = index;
     }
 
     auto onCursorMove = [this](Vector2D) {
@@ -321,9 +347,16 @@ void CCombinedOverview::collectWindows() {
         allWindows.push_back({.window = window, .searchableText = searchableWindowText(window)});
     }
 
-    const auto ORDER = trimmedLower(configStringOr(PWINDOWORDER(), "natural"));
-    if (ORDER == "app" || ORDER == "application" || ORDER == "application_grouped" ||
-        ORDER == "group_app" || ORDER == "group_by_app" || ORDER == "grouped_by_app") {
+    const auto&              ORDER = windowOrder;
+    std::vector<std::size_t> indices;
+    if (ORDER == "mru") {
+        std::vector<uint64_t> ids;
+        ids.reserve(allWindows.size());
+        for (const auto& entry : allWindows)
+            ids.push_back(entry.window->metadata().stableID());
+        indices = mruOrder.order(ids);
+    } else if (ORDER == "app" || ORDER == "application" || ORDER == "application_grouped" ||
+               ORDER == "group_app" || ORDER == "group_by_app" || ORDER == "grouped_by_app") {
         std::vector<std::string> keys;
         keys.reserve(allWindows.size());
         for (size_t i = 0; i < allWindows.size(); ++i) {
@@ -334,10 +367,12 @@ void CCombinedOverview::collectWindows() {
             keys.push_back(app.empty() ? "window:" + std::to_string(i) : "app:" + app);
         }
 
-        auto                      ORDER_INDICES = Hypro::stableGroupOrder(keys);
+        indices = Hypro::stableGroupOrder(keys);
+    }
+    if (!indices.empty()) {
         std::vector<SWindowEntry> ordered;
         ordered.reserve(allWindows.size());
-        for (const auto INDEX : ORDER_INDICES)
+        for (const auto INDEX : indices)
             ordered.push_back(std::move(allWindows[INDEX]));
         allWindows = std::move(ordered);
     }
@@ -541,18 +576,6 @@ int CCombinedOverview::hoveredWorkspaceIndex() const {
 
     const Hypro::SPoint POINT{pointerPosLocal.x, pointerPosLocal.y};
     return Hypro::workspaceTapeIndexAt(tapeLayout, POINT);
-}
-
-void CCombinedOverview::selectHoveredWindow() {
-    if (const auto TAPE_INDEX = hoveredWorkspaceIndex(); TAPE_INDEX >= 0) {
-        selectWorkspace(TAPE_INDEX, false);
-        return;
-    }
-    const auto INDEX = hoveredWindowIndex();
-    if (INDEX >= 0 && INDEX < (int)previews.size()) {
-        activeSelection = EActiveSelection::WINDOW;
-        selectedIndex   = INDEX;
-    }
 }
 
 void CCombinedOverview::selectAt(const Vector2D& globalPos) {

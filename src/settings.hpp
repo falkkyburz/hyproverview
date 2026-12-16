@@ -12,8 +12,10 @@
     X(CColorValue, INTEGER, PHOVERBORDER, "hover_border_col", "selected window tile border color", \
       0xEE66CCFF)                                                                                  \
     X(CIntValue, INTEGER, PBORDERSIZE, "border_size", "window tile border size", 3)                \
-    X(CStringValue, STRING, PWINDOWORDER, "window_order", "overview window ordering strategy",     \
+    X(CStringValue, STRING, PWINDOWORDER, "window_order", "window order: natural, app or mru",     \
       "natural")                                                                                   \
+    X(CStringValue, STRING, PINITIALSELECTION, "initial_selection",                                \
+      "opening selection: auto, pointer, first, current or previous", "auto")                      \
     X(CIntValue, INTEGER, PTAPEGAP, "tape_gap", "gap between workspace tape tiles", 12)            \
     X(CIntValue, INTEGER, PTAPEMARGIN, "tape_margin", "horizontal margin of the workspace tape",   \
       24)                                                                                          \
@@ -79,6 +81,8 @@
     X(CStringValue, STRING, PKEYSTAPELEFT, "keys_tape_left", "workspace tape left keys", "ctrl+h") \
     X(CStringValue, STRING, PKEYSTAPERIGHT, "keys_tape_right", "workspace tape right keys",        \
       "ctrl+l")                                                                                    \
+    X(CStringValue, STRING, PKEYSTOGGLEFOCUS, "keys_toggle_focus", "switch between grid and tape", \
+      "tab,shift+tab")                                                                             \
     X(CIntValue, INTEGER, PSHOWWINDOWTEXT, "show_window_text",                                     \
       "show window title and class labels", 1)                                                     \
     X(CStringValue, STRING, PWINDOWTEXTFONT, "window_text_font", "window text font", "Sans")       \

@@ -3,6 +3,9 @@
 #include "types.hpp"
 
 #include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <unordered_map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -29,4 +32,15 @@ namespace Hypro {
     std::vector<std::string> queryTokens(const std::string& query);
     bool matchesQuery(const std::string& searchableLower, const std::vector<std::string>& tokens);
     std::vector<std::size_t> stableGroupOrder(const std::vector<std::string>& keys);
+
+    // One snapshot per overview. IDs avoid keeping closed windows alive.
+    class CMruOrder {
+      public:
+        void                     remember(uint64_t id);
+        std::vector<std::size_t> order(const std::vector<uint64_t>& ids);
+        int previous(const std::vector<uint64_t>& ids, std::optional<uint64_t> current) const;
+
+      private:
+        std::unordered_map<uint64_t, std::size_t> ranks;
+    };
 }

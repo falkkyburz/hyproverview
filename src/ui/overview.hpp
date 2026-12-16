@@ -41,7 +41,6 @@ class CCombinedOverview {
     void          close(bool focusSelection = false, bool bringSelection = false,
                         bool replaceInitialSelection = false);
     void          activateSelection(bool bring = false, bool replaceInitial = false);
-    void          selectHoveredWindow();
     void          moveSelection(int dx, int dy);
     void          moveWorkspaceSelection(int delta);
     void          selectWorkspace(int index, bool switchWorkspace);
@@ -121,6 +120,8 @@ class CCombinedOverview {
     bool                                  hasOpaqueOverlaySurface() const;
     void                                  refreshOverlaySuspension();
 
+    Hypro::CMruOrder                      mruOrder;
+    std::string                           windowOrder;
     std::vector<SWindowEntry>             allWindows;
     std::vector<SWindowEntry>             previews;
     std::vector<SWorkspaceEntry>          workspaces;

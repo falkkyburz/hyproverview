@@ -64,6 +64,22 @@ namespace {
         expect(tall.cols == 1 && tall.rows == 3, "tall area did not prefer a single column");
     }
 
+    void testMruOrder() {
+        CMruOrder snapshot;
+        for (auto id : {12, 7, 9, 0})
+            snapshot.remember(id);
+        expect(snapshot.order({0, 7, 12, 9}) == std::vector<std::size_t>{2, 1, 3, 0},
+               "MRU ignored native history");
+        expect(snapshot.previous({0, 7, 12, 9}, 12) == 1, "did not preselect previous window");
+        expect(snapshot.previous({0, 9}, 12) == 1, "excluded windows changed previous selection");
+        expect(snapshot.previous({12}, 12) == 0 && snapshot.previous({}, 12) == -1,
+               "single or empty MRU selection invalid");
+        expect(snapshot.order({32, 9, 12, 31}) == std::vector<std::size_t>{2, 1, 0, 3},
+               "new windows did not follow surviving windows");
+        expect(snapshot.order({31, 32, 9}) == std::vector<std::size_t>{2, 1, 0},
+               "compositor restacking changed the frozen order");
+    }
+
     void testDenseLayouts() {
         const auto ten =
             layoutWindowGrid(std::vector<SSize>(10, {1920, 1080}), {0, 156, 1920, 924}, {48, 24});
@@ -333,6 +349,7 @@ int main() {
     testEmptyLayout();
     testLayoutDimensions();
     testDenseLayouts();
+    testMruOrder();
     testLayoutInvariantsAndAspect();
     testExactTilePlacement();
     testPartialRowCentering();

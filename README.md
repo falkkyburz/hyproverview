@@ -34,17 +34,27 @@ render hooks from `hyprwinview`. Higher-fidelity cached workspace thumbnails can
 be added later behind the same UI. The plugin is based on ideas and code from the
 abandoned Hyprland overview PR (#15898) and `hyprwinview`; see `licenses/`.
 
-## Build
+## Install and update with hyprpm
+
+```sh
+hyprpm add https://github.com/falkkyburz/hyproverview.git
+hyprpm enable hyproverview
+```
+
+Load enabled plugins on startup in `hyprland.lua`:
+
+```lua
+hl.on("hyprland.start", function() hl.exec_cmd("hyprpm reload") end)
+```
+
+For updates run `hyprpm update` and `hyprpm reload`. Use only one loading
+method; a manually loaded copy can prevent the managed build from loading.
+
+## Local development build
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j2
-```
-
-Load with:
-
-```lua
-hl.exec_once("hyprctl plugin load /absolute/path/to/libhyproverview.so")
 ```
 
 Hyprland 0.57 removed plugin string dispatchers, so use the Lua API.
@@ -92,10 +102,10 @@ Every input mode works on its own and in combination:
   to that workspace; pressing it on the `+` placeholder creates a workspace.
 - `Return`/`space`/`g`/`f` focus the selected window; `b` brings it to the
   current workspace; `Shift+b` replaces the initial window.
-- `/` enters/leaves filter mode; type to filter windows; `Backspace` edits,
-  `Esc` clears/leaves filter mode, `Ctrl+g` closes the overview.
-- Arrow keys / WASD while filtering move the filtered grid selection.
-- `Esc` or `q` closes the overview.
+- `/` enters/leaves filter mode. Type to filter, use `Backspace` to edit and
+  `Ctrl+u` to clear. Arrow keys navigate the results; plain WASD types text.
+- `Esc` closes the overview in either mode. `q` closes in navigation mode;
+  `Ctrl+g` closes in filter mode.
 
 ### Touchpad only
 
@@ -131,10 +141,67 @@ to work while a pointer/touch drag is in progress. Right click always closes;
 
 ## Configuration
 
-All settings live under `plugin.hyproverview` (Lua) / `plugin:hyproverview:*`:
+All settings live under `plugin.hyproverview` (Lua) / `plugin:hyproverview:*`.
+The [settings registry](src/settings.hpp) lists every default. Check a live value
+with `hyprctl getoption plugin:hyproverview:window_order`.
+
+### Ordering and opening selection
+
+| `window_order` | Tile order | `initial_selection = "auto"` |
+| --- | --- | --- |
+| `natural` (default) | Hyprland window list | Under the pointer, otherwise first |
+| `app` or `application` | First-seen application groups, stable within each group | Under the pointer, otherwise first |
+| `mru` | Most recently focused first, across workspaces and monitors | Previous eligible window |
+
+MRU takes a snapshot of Hyprland's focus history when the overview opens.
+Focus changes and filtering don't reshuffle the remaining windows. New windows
+are appended. Reopening takes a fresh snapshot. The grid follows this order
+left-to-right on the first row, right-to-left on the second, and so on.
+
+Set `initial_selection` independently to `pointer`, `first`, `current` or
+`previous`. `previous` skips the window focused when opening. If the requested
+window isn't available, the first preview is selected. For example, with `mru`
+and `auto`, opening and pressing Return switches to the previous window.
+
+### Keyboard bindings
+
+Use comma-separated `keys_*` settings or override individual sets with
+`configure`. Lua overrides take precedence. An empty array unbinds a set.
+Modifiers (`ctrl`, `shift`, `alt`, `super`) match exactly. Keep the global
+overview shortcut in `hl.bind`; these bindings apply inside the overview.
+
+```lua
+if hl.plugin.hyproverview then
+    hl.plugin.hyproverview.configure({ keys = {
+        toggle_focus = { "tab", "shift+tab" },
+        tape_left = { "ctrl+left" },
+        tape_right = { "ctrl+right" },
+        default_action = { "return", "space" },
+    } })
+end
+```
+
+| Key set (omit `keys_` in `configure`) | Default |
+| --- | --- |
+| `keys_left`, `keys_right` | `a,h,left` / `d,l,right` |
+| `keys_up`, `keys_down` | `w,k,up` / `s,j,down` |
+| `keys_toggle_focus` | `tab,shift+tab` (also in filter mode) |
+| `keys_tape_left`, `keys_tape_right` | `ctrl+h` / `ctrl+l` (switch immediately) |
+| `keys_default_action` | Falls back to `keys_go`: `return,enter,space,g,f` |
+| `keys_bring`, `keys_bring_replace` | `b,shift+return,shift+space` / `shift+b` |
+| `keys_close`, `keys_filter_toggle` | `escape,q` / `/` |
+| `keys_filter_close` | `escape,ctrl+g` |
+| `keys_filter_bring`, `keys_filter_bring_replace` | `ctrl+b` / `ctrl+shift+b` |
+| `keys_filter_left`, `keys_filter_right` | `left,ctrl+a,super+a` / `right,ctrl+d,super+d` |
+| `keys_filter_up`, `keys_filter_down` | `up,ctrl+p,ctrl+w,super+w` / `down,ctrl+n,ctrl+s,super+s` |
+
+Filter editing uses Backspace/Delete and Ctrl+U. Repeat timing comes from
+Hyprland's keyboard settings.
+
+### Appearance and interaction
 
 - `gap_size`, `margin`, `background`, `background_blur`
-- `border_col`, `hover_border_col`, `border_size`, `window_order`
+- `border_col`, `hover_border_col`, `border_size`
 - `tape_gap`, `tape_margin`, `tape_height`, `tape_background`, `tape_border_col`,
   `tape_active_border_col`, `tape_active_background`, `tape_drop_border_col`,
   `tape_drop_background`, `tape_placeholder_col`, `tape_text_color`,
@@ -143,11 +210,6 @@ All settings live under `plugin.hyproverview` (Lua) / `plugin:hyproverview:*`:
 - `gesture_open`, `gesture_open_fingers`, `gesture_open_distance` (set
   `gesture_open = 0` to leave touchpad swipes to Hyprland `hl.gesture`
   callbacks that use `hl.plugin.hyproverview.navigate`)
-- `keys_left`, `keys_right`, `keys_up`, `keys_down`, `keys_default_action`,
-  `keys_bring`, `keys_bring_replace`, `keys_close`, `keys_filter_toggle`,
-  `keys_filter_close`, `keys_filter_bring`, `keys_filter_bring_replace`,
-  `keys_filter_left`, `keys_filter_right`, `keys_filter_up`, `keys_filter_down`,
-  `keys_tape_left`, `keys_tape_right`
 - `show_window_text`, `window_text_font`, `window_text_size`,
   `window_text_color`, `window_text_backplate_col`, `window_text_padding`
 - `animation_in_ms`, `animation_out_ms`, `animation_scale`
@@ -158,6 +220,8 @@ Example:
 hl.config({
     plugin = {
         hyproverview = {
+            window_order = "mru",
+            initial_selection = "auto",
             gap_size = 20,
             margin = 40,
             tape_height = 120,

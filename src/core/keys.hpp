@@ -30,9 +30,11 @@ namespace Hypro {
         FILTER_DOWN,
         TAPE_LEFT,
         TAPE_RIGHT,
+        TOGGLE_FOCUS,
+        COUNT,
     };
 
-    inline constexpr std::size_t KEY_SET_COUNT = 18;
+    inline constexpr std::size_t KEY_SET_COUNT = static_cast<std::size_t>(EKeySet::COUNT);
 
     template <typename T>
     using KeySetArray = std::array<T, KEY_SET_COUNT>;
@@ -45,6 +47,7 @@ namespace Hypro {
         "filter_close",  "filter_bring",   "filter_bring_replace",
         "filter_left",   "filter_right",   "filter_up",
         "filter_down",   "tape_left",      "tape_right",
+        "toggle_focus",
     };
 
     constexpr std::string_view keySetName(EKeySet set) {

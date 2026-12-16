@@ -52,6 +52,7 @@ static constexpr Hypro::KeySetArray<KeySetting> KEY_SET_SETTINGS = {
     &HyproConfig::PKEYSFILTERDOWN,
     &HyproConfig::PKEYSTAPELEFT,
     &HyproConfig::PKEYSTAPERIGHT,
+    &HyproConfig::PKEYSTOGGLEFOCUS,
 };
 
 static Hypro::CKeyOverrideState g_keyOverrides;
