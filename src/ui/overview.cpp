@@ -137,7 +137,7 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
     pMonitor(monitor), options(std::move(options_)) {
     animationStartedAt   = Time::steadyNow();
     filterMode           = options.startInFilterMode;
-    monitorScope         = Hypro::CMonitorScope(configStringOr(PMONITORSCOPE(), "current"));
+    monitorScope         = Hypro::CMonitorScope(configStringOr(PMONITORSCOPE(), "all"));
     initialFocusedWindow = Desktop::focusState()->window();
     if (monitorScope.perMonitor() && monitor != Desktop::focusState()->monitor())
         initialFocusedWindow = monitor->m_activeWorkspace ?

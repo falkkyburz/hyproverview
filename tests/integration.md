@@ -15,7 +15,8 @@ commit, plugin commit and results. Do not use real confidential text.
    on both outputs with `second-only` visible in each combined grid and
    filterable from either output; accepting on one output dismisses both.
    Move its workspace between outputs with the overview open and check that
-   the default scope follows ownership after restoring `current` and reopening.
+   the default scope includes all workspaces while only opening on the invoked
+   monitor, and that `current` follows ownership after reopening.
 2. **Session lock:** Schedule the test desktop's normal locker, then open
    the overview in filter mode and type `test-query`. Lock during key repeat.
    Confirm only the locker is visible on both outputs and receives input.
@@ -24,7 +25,7 @@ commit, plugin commit and results. Do not use real confidential text.
    fresh filter and verify the query is empty. Repeat during drag, opening
    and closing animations, and with a partially completed opening gesture.
 3. **Capture:** With a test observer sharing the first output, check that
-   other-output previews are absent at default scope. Confirm
+   other-output previews are absent with `monitor_scope = "current"`. Confirm
    inactive workspaces on the first output are visible. Stop sharing.
 4. **Lifecycle:** With the overview open, disconnect its output. Verify
    input returns to normal. Reload configuration, unload and reload the
