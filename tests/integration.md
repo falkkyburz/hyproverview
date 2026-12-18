@@ -40,7 +40,9 @@ commit, plugin commit and results. Do not use real confidential text.
    in filter mode.
 7. **Monitor labels:** Open in `monitor_scope = "all"` and verify monitor names
    are hidden by default. Set `tape_show_monitor_names = 1` and verify they
-   appear on combined workspace tiles, including when refreshing live.
+   appear on combined workspace tiles, including when refreshing live. Set
+   `tape_show_monitor_numbers = 1` and verify compact `1:1`-style labels use
+   1-based monitor numbers instead.
 8. **Grid scope:** Repeat with `only_current_workspace=true` on a different
    workspace. Confirm no matches, then switch to `42` and verify the result
    appears. Drop it on another workspace and verify it leaves the grid but

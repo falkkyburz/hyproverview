@@ -241,7 +241,9 @@ source monitor; releasing the pointer on another monitor cancels the drag.
 Accepting a selection or closing dismisses all views together.
 `other-workspaces` excludes each view's current workspace from its grid.
 Set `tape_show_monitor_names = 1` to label workspaces with output names such as
-`DP-1 · 2` when multiple monitors' workspaces are shown.
+`DP-1 · 2` when multiple monitors' workspaces are shown. Set
+`tape_show_monitor_numbers = 1` to use compact 1-based monitor numbers instead,
+such as `1:1` for workspace 1 on monitor 1.
 
 Set `tape_position` to `"top"` (default), `"bottom"`, `"left"` or `"right"`.
 `"up"` and `"down"` are aliases for top and bottom. `tape_height` sets the
@@ -250,7 +252,8 @@ grid independently, reserving at least half for windows. Thumbnails keep
 their source aspect ratio, including portrait displays. Monitor names are
 hidden by default; with `tape_show_monitor_names = 1` they appear on workspace
 tiles when multiple monitors are shown (`all` or `per-monitor`), or below the
-label on narrow tiles.
+label on narrow tiles. `tape_show_monitor_numbers = 1` uses numeric labels
+instead and takes precedence if both toggles are enabled.
 
 Set `move_to_overview_monitor = 1` to move the accepted workspace — or the
 workspace containing the accepted window — to the monitor where the overview
@@ -326,7 +329,8 @@ re-enables optional Ctrl shortcuts.
   `tape_active_border_col`, `tape_active_background`, `tape_drop_border_col`,
   `tape_drop_background`, `tape_placeholder_col`, `tape_text_color`,
   `tape_text_size`
-- `show_new_workspace`, `tape_show_specials`, `tape_show_monitor_names`, `tape_live_previews`, `drag_threshold`
+- `show_new_workspace`, `tape_show_specials`, `tape_show_monitor_names`,
+  `tape_show_monitor_numbers`, `tape_live_previews`, `drag_threshold`
 - `gesture_open`, `gesture_open_fingers`, `gesture_open_distance` (set
   `gesture_open = 0` to leave touchpad swipes to Hyprland `hl.gesture`
   callbacks that use `hl.plugin.hyproverview.navigate`)

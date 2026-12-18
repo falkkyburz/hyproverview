@@ -50,6 +50,8 @@
       "include special workspaces in the workspace tape", 0)                                       \
     X(CIntValue, INTEGER, PTAPEMONITORNAMES, "tape_show_monitor_names",                            \
       "show monitor names on workspace tape labels across monitors", 0)                            \
+    X(CIntValue, INTEGER, PTAPEMONITORNUMBERS, "tape_show_monitor_numbers",                        \
+      "show numeric monitor labels (monitor:workspace) on workspace tape labels", 0)               \
     X(CIntValue, INTEGER, PTAPELIVEPREVIEWS, "tape_live_previews",                                 \
       "render live workspace thumbnails on the workspace tape", 1)                                 \
     X(CIntValue, INTEGER, PDRAGTHRESHOLD, "drag_threshold",                                        \

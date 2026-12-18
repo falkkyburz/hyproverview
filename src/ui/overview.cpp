@@ -1753,14 +1753,21 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
                                          {.damage = &FULL_DAMAGE, .round = radius});
         }
         std::vector<std::string> lines{LABEL};
+        const bool               SHOW_MONITOR_NUMBERS = *PTAPEMONITORNUMBERS() != 0;
+        const bool               SHOW_MONITOR_NAMES   = *PTAPEMONITORNAMES() != 0;
         if (monitorScope.showsAllWorkspaces() && entry.workspace &&
-            *PTAPEMONITORNAMES() != 0) {
+            (SHOW_MONITOR_NUMBERS || SHOW_MONITOR_NAMES)) {
             if (const auto source = entry.workspace->m_monitor.lock()) {
-                const auto combined = source->m_name + " · " + lines.front();
-                if (tape.boxPx.w >= (combined.size() + 1) * TAPE_TEXT_SIZE)
-                    lines.front() = combined;
-                else
-                    lines.push_back(source->m_name);
+                if (SHOW_MONITOR_NUMBERS) {
+                    const auto NUMBER = std::max<int64_t>(1, source->m_id + 1);
+                    lines.front()     = std::to_string(NUMBER) + ":" + lines.front();
+                } else {
+                    const auto combined = source->m_name + " · " + lines.front();
+                    if (tape.boxPx.w >= (combined.size() + 1) * TAPE_TEXT_SIZE)
+                        lines.front() = combined;
+                    else
+                        lines.push_back(source->m_name);
+                }
             }
         }
         const int  MAX_WIDTH = std::max(1, static_cast<int>(tape.boxPx.w - 8.0 * SCALE));
