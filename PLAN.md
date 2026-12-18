@@ -303,21 +303,20 @@ normal navigation mode (not filter mode). Update command parsing to refer to
 - **High-fidelity workspace thumbnails are now the default:** tape tiles call
   `render_workspace_windows_at_box` with each workspace's cached window list.
   The renderer samples current geometry and live surfaces for visible tiles,
-  drawing tiled windows before floating ones. `tape_live_previews = 0` keeps the
+  drawing tiled windows before floating ones. `tape_live_previews = false` keeps the
   schematic low-GPU fallback. The overview remains event-driven once settled and
   renders the monitor wallpaper background instead of the workspace behind it.
 - **Input accessibility:** keyboard (grid navigation, tape navigation,
-  filtering, focus/bring/close), touchpad (optional 3-finger up opens overview,
-  scroll pans tape, swipe along tape moves selection, tap/drag), touchscreen
-  (tap, drag-to-workspace, tape pan, cancel handling), and mixed
-  input are supported. Key/live-pointer routing is event-driven; pointer drag
-  and touch use separate tracking so combinations do not fight each other.
+  filtering, focus/bring/close), touchpad (Hyprland `hl.gesture` callbacks open
+  or navigate the overview, scroll pans tape, tap/drag), touchscreen (tap,
+  drag-to-workspace, tape pan, cancel handling), and mixed input are supported.
+  Key/live-pointer routing is event-driven; pointer drag and touch use separate
+  tracking so combinations do not fight each other.
 - The overview background renders monitor wallpaper/background layers via
   `render_monitor_background` before drawing the dim/tiles, so translucent
   overview elements show wallpaper rather than the workspace behind.
-- Gesture-open settings: `gesture_open` (default 0), `gesture_open_fingers`
-  (default 3), `gesture_open_distance` (default 60). When enabled the plugin consumes the
-  matching 3-finger swipe even while closed to open the overview.
+- Gestures are delegated to Hyprland's `hl.gesture` callbacks, which can call
+  `hl.plugin.hyproverview.overview` and `navigate`.
 
 ## Rendering baseline
 

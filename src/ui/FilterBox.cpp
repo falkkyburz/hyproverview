@@ -1,4 +1,5 @@
 #include "overview.hpp"
+#include "config_helpers.hpp"
 #include "settings.hpp"
 #include <algorithm>
 #include <cmath>
@@ -140,11 +141,13 @@ double CCombinedOverview::drawFilterBox(Render::CRenderContext& ctx, double scal
         const int  radius  = std::max(1, static_cast<int>(std::round(8 * scale)));
         const auto background =
             withAlpha(CHyprColor(static_cast<uint64_t>(*PTAPEBACKGROUND())), alpha);
-        const auto borderColor =
-            withAlpha(CHyprColor(static_cast<uint64_t>(*PHOVERBORDER())), alpha);
+        auto borderGradient = Hypro::hyprActiveBorder();
+        for (auto& color : borderGradient.m_colors)
+            color = withAlpha(color, alpha);
+        borderGradient.updateColorsOk();
         Render::GL::gl()->renderRect(ctx, panelPx, background,
                                      {.damage = &damageRegion, .round = radius});
-        Render::GL::gl()->renderBorder(ctx, panelPx, Config::CGradientValueData(borderColor),
+        Render::GL::gl()->renderBorder(ctx, panelPx, borderGradient,
                                        {.round = radius, .borderSize = 1, .a = 1.F});
         Render::GL::gl()->renderTexture(ctx, f.framebuffer->getTexture(), surfacePixels,
                                         {.damage = &damageRegion, .a = alpha});

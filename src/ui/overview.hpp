@@ -55,9 +55,6 @@ class CCombinedOverview {
     void          touchMove(const Vector2D& globalPos, int32_t touchID = 0);
     void          touchUp();
     void          touchCancel();
-    bool          swipeBegin(uint32_t fingers);
-    bool          swipeUpdate(uint32_t fingers, Vector2D delta);
-    bool          swipeEnd(bool cancelled = false);
     bool          handleAxis(double delta);
     void          toggleFilterMode();
     bool          isAnimating() const;
@@ -185,9 +182,6 @@ class CCombinedOverview {
     int32_t                               activeTouchID           = -1;
     double                                touchStartScroll        = 0.0;
     Vector2D                              touchStartLocal;
-    bool                                  swipeActive  = false;
-    uint32_t                              swipeFingers = 0;
-    Vector2D                              swipeAccum;
     std::chrono::steady_clock::time_point animationStartedAt;
     SP<EventLoop::CEventLoopTimer>        keyRepeatTimer;
     std::optional<uint32_t>               repeatingKey;

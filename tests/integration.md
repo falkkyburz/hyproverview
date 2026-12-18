@@ -23,7 +23,7 @@ commit, plugin commit and results. Do not use real confidential text.
    Try overview bindings and the configured swipe while locked. Unlock:
    no overview, selection change, stuck input or repeated action. Open a
    fresh filter and verify the query is empty. Repeat during drag, opening
-   and closing animations, and with a partially completed opening gesture.
+   and closing animations, and with a partially completed `hl.gesture` callback.
 3. **Capture:** With a test observer sharing the first output, check that
    other-output previews are absent with `monitor_scope = "current"`. Confirm
    inactive workspaces on the first output are visible. Stop sharing.

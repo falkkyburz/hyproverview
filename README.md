@@ -3,7 +3,7 @@
 `hyproverview` is an experimental Hyprland plugin providing a combined overview:
 
 - a workspace tape on any screen edge with live workspace application thumbnails
-  (or a low-GPU schematic fallback via `tape_live_previews = 0`)
+  (or a low-GPU schematic fallback via `tape_live_previews = false`)
 - a `hyprwinview`-style grid of all windows below it (live window textures rendered on demand)
 - type-to-filter, keyboard navigation, focus and bring-to-current-workspace
 - dragging a window tile onto a workspace tape tile moves the window to that
@@ -23,24 +23,24 @@ counts that give the largest total preview area for the current window shapes.
 
 Workspace tape tiles render each workspace's windows through Hyprland's workspace
 scene selection (`WORKSPACE_WINDOWS`) scaled into the thumbnail
-(`tape_live_previews = 1`, default), together with the source monitor's
+(`tape_live_previews = true`, default), together with the source monitor's
 wallpaper/background and bottom and top shell layers (such as bars and docks).
 Because layer surfaces belong to the monitor rather than a workspace, inactive
 workspace thumbnails show the monitor's current bar contents. Overlay layers are
 excluded.
-Set `tape_live_previews = 0` for a low-GPU schematic fallback using flat window
+Set `tape_live_previews = false` for a low-GPU schematic fallback using flat window
 rectangles. The overview is event-driven once its open/close animation settles
 (it does not force a refresh every frame). The overview background renders the
 monitor wallpaper/background layer surfaces (e.g. hyprpaper) instead of showing
 the workspace behind it; the configured `background` color is an optional
-translucent dim over that wallpaper. `background_blur` defaults to `1` live
-blur pass before the dim. Set it to `0` to disable blur; non-zero values enable
-one live blur pass. Each uses Hyprland's configured blur provider and pass count.
+translucent dim over that wallpaper. Wallpaper blur follows Hyprland's
+`decoration:blur:enabled` setting and uses Hyprland's configured blur provider and pass count.
 The tape caches workspace membership and samples live workspace scenes for visible
 tiles when Hyprland repaints. It does not poll inactive workspaces or force
-clients to produce frames. Border widths and corner radii are scaled by
-the monitor's scale factor. Window tiles use the scaled
-render hooks from `hyprwinview`. The plugin is based on ideas and code from the
+clients to produce frames. Tile borders follow Hyprland's
+`general:col.inactive_border` and `general:col.active_border` colors. Border widths
+and corner radii are scaled by the monitor's scale factor. Window tiles use the
+scaled render hooks from `hyprwinview`. The plugin is based on ideas and code from the
 abandoned Hyprland overview PR (#15898) and `hyprwinview`; see `licenses/`.
 
 ## Privacy and screen sharing
@@ -145,8 +145,9 @@ Every input mode works on its own and in combination:
 
 - Open/close via a Lua binding, e.g. `hl.plugin.hyproverview.overview("toggle")`.
 - There is a single active selection at a time: either a workspace tile or a
-  window preview. Pointer hover, window navigation (keyboard or 3-finger
-  gesture), and workspace changes all move the active selection.
+  window preview. Pointer hover, window navigation (keyboard or a configured
+  Hyprland gesture calling `navigate`), and workspace changes all move the active
+  selection.
 - `Return`/`space` acts on the active selection: it focuses/closes on the
   selected window, or switches to and closes on the selected workspace.
 - `Tab` / `Shift+Tab` switches focus between the grid and the workspace tape,
@@ -182,23 +183,8 @@ Every input mode works on its own and in combination:
 
 ### Touchpad only
 
-- Swipes go to Hyprland by default. Set `gesture_open = 1` to open the
-  overview with a three-finger swipe up. This reserves **all directions**
-  for `gesture_open_fingers` fingers, including horizontal workspace swipes.
-  `gesture_open_distance` sets the upward threshold.
-- Two-finger scrolling or the mouse wheel anywhere in the overview pans the
-  tape without switching workspaces. Keyboard or swipe selection
-  recenters it.
-- With `gesture_open = 1`, a two/three-finger swipe along the tape moves the workspace tape
-  selection and switches workspace. Swiping to another workspace makes that
-  workspace the active selection.
-- Tap a window tile to focus it; tap a workspace tile to switch workspace;
-  tap-and-drag a window tile onto a workspace tile to move the window there;
-  tap the `+` placeholder to create a workspace.
-- Right click or two-finger tap can close via normal pointer click handling.
-
-To keep horizontal workspace swipes, leave `gesture_open = 0` and let
-Hyprland match just the upward gesture in `hyprland.lua`:
+- Swipes are handled by Hyprland. Bind opening from `hyprland.lua` with
+  `hl.gesture`, for example a three-finger upward swipe:
 
 ```lua
 hl.gesture({
@@ -207,6 +193,16 @@ hl.gesture({
   action = function() hl.plugin.hyproverview.overview("open") end,
 })
 ```
+
+- Two-finger scrolling or the mouse wheel anywhere in the overview pans the
+  tape without switching workspaces. Keyboard or gesture selection recenters it.
+- Use `hl.gesture` callbacks calling `hl.plugin.hyproverview.navigate("workspace_left")`,
+  `navigate("workspace_right")`, or the grid directions if you want gestures to
+  drive navigation while the overview is open.
+- Tap a window tile to focus it; tap a workspace tile to switch workspace;
+  tap-and-drag a window tile onto a workspace tile to move the window there;
+  tap the `+` placeholder to create a workspace.
+- Right click or two-finger tap can close via normal pointer click handling.
 
 ### Touchscreen only
 
@@ -264,10 +260,10 @@ workspace tiles when multiple monitors are shown (`all`, `per-monitor` or
 Names move below the workspace label on narrow tiles; numeric labels stay in
 `M<monitor> : <workspace>` form.
 
-`move_to_overview_monitor` defaults to `1`, moving the accepted workspace — or
+`move_to_overview_monitor` defaults to `true`, moving the accepted workspace — or
 the workspace containing the accepted window — to the monitor where the
 overview opened before switching to or focusing it. This also applies to
-special workspaces. Set it to `0` to leave the workspace on its original
+special workspaces. Set it to `false` to leave the workspace on its original
 monitor.
 
 | `window_order` | Tile order | `initial_selection = "auto"` |
@@ -290,7 +286,7 @@ window.
 
 ### Navigation and keyboard bindings
 
-`navigation_wrap = 0` stops at the edges. Set it to `1` to wrap left/right
+`navigation_wrap = false` stops at the edges. Set it to `true` to wrap left/right
 within each grid row and up/down between the first and last rows. Short rows
 use the nearest available tile. On the tape, Tab then Left/Right cycles through
 all tiles including `+`. Direct workspace switching skips `+` when wrapping
@@ -319,7 +315,7 @@ end
 | `keys_up`, `keys_down` | `w,k,up` / `s,j,down` |
 | `keys_toggle_focus` | `tab,shift+tab` (also in filter mode) |
 | `keys_tape_left`, `keys_tape_right` | Unbound by default |
-| `keys_default_action` | Falls back to `keys_go`: `return,enter,space,g,f` |
+| `keys_default_action` | `return,enter,space,g,f` |
 | `keys_bring`, `keys_bring_replace` | `b,shift+return,shift+space` / `shift+b` |
 | `keys_close`, `keys_filter_toggle` | `escape,q` / `/` |
 | `keys_filter_close` | `escape` (exits filter mode) |
@@ -334,20 +330,22 @@ re-enables optional Ctrl shortcuts.
 
 ### Appearance and interaction
 
-- `gap_size`, `margin`, `background`, `background_blur`, `max_windows`
-- `border_col`, `hover_border_col`, `border_size`
-- `tape_position`, `tape_gap`, `tape_margin`, `tape_height`, `tape_background`, `tape_border_col`,
-  `tape_active_border_col`, `tape_active_background`, `tape_drop_border_col`,
-  `tape_drop_background`, `tape_placeholder_col`, `tape_text_color`,
-  `tape_text_size`
+- `gap_size`, `margin`, `background`, `max_windows`, `border_size`
+- `tape_position`, `tape_gap`, `tape_margin`, `tape_height`, `tape_background`,
+  `tape_drop_border_col`, `tape_text_size`
 - `show_new_workspace`, `tape_show_specials`, `tape_monitor_label`,
   `tape_live_previews`, `drag_threshold`
-- `gesture_open`, `gesture_open_fingers`, `gesture_open_distance` (set
-  `gesture_open = 0` to leave touchpad swipes to Hyprland `hl.gesture`
-  callbacks that use `hl.plugin.hyproverview.navigate`)
-- `show_window_text`, `window_text_font`, `window_text_size`,
-  `window_text_color`, `window_text_backplate_col`, `window_text_padding`
-- `animation_in_ms`, `animation_out_ms`, `animation_scale`
+- `show_window_text`, `window_text_size`, `text_color`, `text_backplate_col`,
+  `window_text_padding`
+- `animation`, `animation_in_ms`, `animation_out_ms`, `animation_scale`
+
+Tile borders use Hyprland's `general:col.inactive_border` and
+`general:col.active_border`; drop targets use `tape_drop_border_col`. Active and
+drop workspace backgrounds are derived by tinting `tape_background` with the
+active/drop border colors, and the placeholder uses half of `tape_background`'s
+alpha. Labels use Hyprland's `misc:font_family`, and `text_color` and
+`text_backplate_col` are shared by grid labels, tape labels, and prompts.
+Overview wallpaper blur follows `decoration:blur:enabled`.
 
 | `animation` | Opening and closing behavior |
 | --- | --- |
@@ -357,6 +355,7 @@ re-enables optional Ctrl shortcuts.
 | `workspace_zoom` (default) | Local windows move between their desktop positions and grid tiles. Other windows travel from their workspace thumbnails or the nearest tape edge. |
 
 `animation_in_ms` defaults to `250` and `animation_out_ms` defaults to `180`.
+When Hyprland's `animations:enabled` is off, the overview behaves as `none`.
 
 Example:
 
@@ -368,12 +367,12 @@ hl.config({
             initial_selection = "auto",
             monitor_scope = "per-monitor",
             tape_position = "left",
-            navigation_wrap = 1,
+            navigation_wrap = true,
             animation = "workspace_zoom",
             gap_size = 20,
             margin = 40,
             tape_height = 120,
-            show_new_workspace = 1,
+            show_new_workspace = true,
         },
     },
 })
@@ -384,5 +383,5 @@ hl.config({
 Cross-workspace dragging intentionally moves windows at workspace level and lets
 each layout decide placement. It does not map the pointer into scrolling/monocle
 layout geometry. Live workspace thumbnails are enabled by default; schematic low-GPU mode is
-available with `tape_live_previews = 0`. Caching thumbnails in offscreen
+available with `tape_live_previews = false`. Caching thumbnails in offscreen
 framebuffers is a later optimization described in `PLAN.md`.

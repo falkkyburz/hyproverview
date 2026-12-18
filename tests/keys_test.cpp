@@ -32,7 +32,7 @@ static KeySetArray<std::string> configuredKeys() {
         "d,l,right",
         "w,k,up",
         "s,j,down",
-        "",
+        "return,enter,space,g,f",
         "b,shift+return,shift+space",
         "shift+b",
         "escape,q",
@@ -52,8 +52,7 @@ static KeySetArray<std::string> configuredKeys() {
 }
 
 static SKeyBindings defaultBindings() {
-    return Hypro::compileKeyBindings(
-        Hypro::resolveKeySpecs({}, configuredKeys(), "return,enter,space,g,f"));
+    return Hypro::compileKeyBindings(Hypro::resolveKeySpecs({}, configuredKeys()));
 }
 
 static void testKeyChords() {
@@ -140,14 +139,14 @@ static void testSplitAndResolveSpecs() {
 
     auto configured                                               = KeySetArray<std::string>{};
     configured[static_cast<std::size_t>(EKeySet::CLOSE)]          = "x";
-    configured[static_cast<std::size_t>(EKeySet::DEFAULT_ACTION)] = "";
+    configured[static_cast<std::size_t>(EKeySet::DEFAULT_ACTION)] = "g";
     configured[static_cast<std::size_t>(EKeySet::TAPE_RIGHT)]     = "period";
 
     KeyOverrides overrides;
     overrides[static_cast<std::size_t>(EKeySet::LEFT)]      = std::vector<std::string>{"y"};
     overrides[static_cast<std::size_t>(EKeySet::TAPE_LEFT)] = std::vector<std::string>{"comma"};
 
-    const auto SPECS = Hypro::resolveKeySpecs(overrides, configured, "g");
+    const auto SPECS = Hypro::resolveKeySpecs(overrides, configured);
     expect(SPECS[static_cast<std::size_t>(EKeySet::LEFT)] == std::vector<std::string>{"y"},
            "override was not applied");
     expect(SPECS[static_cast<std::size_t>(EKeySet::TAPE_LEFT)] == std::vector<std::string>{"comma"},
@@ -156,7 +155,7 @@ static void testSplitAndResolveSpecs() {
            "partial override dropped the configured keys_close");
     expect(SPECS[static_cast<std::size_t>(EKeySet::DEFAULT_ACTION)] ==
                std::vector<std::string>{"g"},
-           "keys_go fallback was not used");
+           "configured default_action was not used");
     expect(SPECS[static_cast<std::size_t>(EKeySet::TAPE_RIGHT)] ==
                std::vector<std::string>{"period"},
            "configured tape_right key was not resolved");
@@ -164,16 +163,16 @@ static void testSplitAndResolveSpecs() {
     KeyOverrides explicitEmptyDefault;
     explicitEmptyDefault[static_cast<std::size_t>(EKeySet::DEFAULT_ACTION)] =
         std::vector<std::string>{};
-    const auto EMPTY_DEFAULT_SPECS = Hypro::resolveKeySpecs(explicitEmptyDefault, configured, "g");
+    const auto EMPTY_DEFAULT_SPECS = Hypro::resolveKeySpecs(explicitEmptyDefault, configured);
     expect(EMPTY_DEFAULT_SPECS[static_cast<std::size_t>(EKeySet::DEFAULT_ACTION)].empty(),
-           "explicit empty default_action override fell back to keys_go");
+           "explicit empty default_action override was not preserved");
 
     auto explicitDefault                                               = configured;
     explicitDefault[static_cast<std::size_t>(EKeySet::DEFAULT_ACTION)] = "enter";
-    expect(Hypro::resolveKeySpecs({}, explicitDefault,
-                                  "g")[static_cast<std::size_t>(EKeySet::DEFAULT_ACTION)] ==
+    expect(Hypro::resolveKeySpecs(
+               {}, explicitDefault)[static_cast<std::size_t>(EKeySet::DEFAULT_ACTION)] ==
                std::vector<std::string>{"enter"},
-           "configured default_action did not override keys_go fallback");
+           "configured default_action was not preserved");
 }
 
 static void testNavigationKeys() {
@@ -183,8 +182,7 @@ static void testNavigationKeys() {
     };
 
     expect(nav(XKB_KEY_h, 0) == EKeyAction::LEFT, "h did not move left");
-    expect(nav(XKB_KEY_Return, 0) == EKeyAction::DEFAULT_ACTION,
-           "legacy keys_go fallback was not used");
+    expect(nav(XKB_KEY_Return, 0) == EKeyAction::DEFAULT_ACTION, "default action did not fire");
     expect(nav(XKB_KEY_B, Hypro::MOD_SHIFT) == EKeyAction::BRING_REPLACE,
            "shift+b did not bring-replace");
     expect(nav(XKB_KEY_b, 0) == EKeyAction::BRING, "b did not bring");
@@ -212,7 +210,7 @@ static void testNavigationKeys() {
     auto tape                                           = configuredKeys();
     tape[static_cast<std::size_t>(EKeySet::TAPE_LEFT)]  = "comma";
     tape[static_cast<std::size_t>(EKeySet::TAPE_RIGHT)] = "period";
-    const auto TAPE_BINDINGS = Hypro::compileKeyBindings(Hypro::resolveKeySpecs({}, tape, ""));
+    const auto TAPE_BINDINGS = Hypro::compileKeyBindings(Hypro::resolveKeySpecs({}, tape));
     expect(Hypro::classifyKey(TAPE_BINDINGS, false, {XKB_KEY_comma, 0}, false) ==
                    EKeyAction::WORKSPACE_LEFT &&
                Hypro::classifyKey(TAPE_BINDINGS, false, {XKB_KEY_period, 0}, false) ==
@@ -236,7 +234,7 @@ static void testNavigationKeys() {
     expect(nav(XKB_KEY_Tab, Hypro::MOD_SUPER) == EKeyAction::PASS, "super+tab was captured");
     auto custom                                             = configuredKeys();
     custom[static_cast<std::size_t>(EKeySet::TOGGLE_FOCUS)] = "ctrl+t";
-    const auto remapped = Hypro::compileKeyBindings(Hypro::resolveKeySpecs({}, custom, ""));
+    const auto remapped = Hypro::compileKeyBindings(Hypro::resolveKeySpecs({}, custom));
     expect(Hypro::classifyKey(remapped, false, {XKB_KEY_Tab, 0}, false) == EKeyAction::SWALLOW,
            "remapped Tab must not reach the client");
     expect(Hypro::classifyKey(remapped, true, {XKB_KEY_t, Hypro::MOD_CTRL}, false) ==
@@ -314,8 +312,7 @@ static void testFilterKeys() {
     auto customFilter                                             = configuredKeys();
     customFilter[static_cast<std::size_t>(EKeySet::FILTER_CLEAR)] = "ctrl+u";
     customFilter[static_cast<std::size_t>(EKeySet::FILTER_BRING)] = "ctrl+b";
-    const auto CUSTOM_FILTER =
-        Hypro::compileKeyBindings(Hypro::resolveKeySpecs({}, customFilter, ""));
+    const auto CUSTOM_FILTER = Hypro::compileKeyBindings(Hypro::resolveKeySpecs({}, customFilter));
     expect(Hypro::classifyKey(CUSTOM_FILTER, true, {XKB_KEY_u, Hypro::MOD_CTRL}, false) ==
                    EKeyAction::CLEAR_FILTER &&
                Hypro::classifyKey(CUSTOM_FILTER, true, {XKB_KEY_b, Hypro::MOD_CTRL}, false) ==

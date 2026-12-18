@@ -59,7 +59,6 @@
 #include "settings.hpp"
 
 using namespace HyproConfig;
-using Hypro::configStringOr;
 using Hypro::trimmedLower;
 using Hypro::WindowGridRuntime::searchableWindowText;
 using Hypro::WindowGridRuntime::windowClass;
@@ -85,7 +84,7 @@ namespace {
     bool previewableWindow(const PHLWINDOW& window) {
         if (!window || !window->mapped() || window->isHidden() || !window->m_workspace)
             return false;
-        const auto SIZE = window->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
+        const auto SIZE     = window->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
         const auto animated = window->sizeAnimation()->value();
         return SIZE.x > 1 && SIZE.y > 1 && animated.x > 1 && animated.y > 1;
     }
@@ -103,6 +102,57 @@ namespace {
 
     CBox toPixelBox(const Hypro::SBox& box, double scale) {
         return CBox{box.x * scale, box.y * scale, box.w * scale, box.h * scale};
+    }
+
+    Config::CGradientValueData multiplyAlphaGradient(Config::CGradientValueData gradient,
+                                                     double                     alpha) {
+        const auto FACTOR = static_cast<float>(std::clamp(alpha, 0.0, 1.0));
+        for (auto& color : gradient.m_colors)
+            color = color.modifyA(static_cast<float>(color.a * FACTOR));
+        gradient.updateColorsOk();
+        return gradient;
+    }
+
+    Config::CGradientValueData opaqueOverGradient(Config::CGradientValueData gradient,
+                                                  const CHyprColor&          background) {
+        for (auto& color : gradient.m_colors)
+            color = opaqueOver(color, background);
+        gradient.updateColorsOk();
+        return gradient;
+    }
+
+    CHyprColor primaryGradientColor(const Config::CGradientValueData& gradient,
+                                    const CHyprColor&                 fallback) {
+        return gradient.m_colors.empty() ? fallback : gradient.m_colors.front();
+    }
+
+    CHyprColor tintColor(const CHyprColor& base, const CHyprColor& accent, double amount) {
+        const auto FACTOR = static_cast<float>(std::clamp(amount, 0.0, 1.0));
+        return CHyprColor(std::lerp(base.r, accent.r, FACTOR), std::lerp(base.g, accent.g, FACTOR),
+                          std::lerp(base.b, accent.b, FACTOR), base.a);
+    }
+
+    CHyprColor tapeBackgroundColor() {
+        return CHyprColor(static_cast<uint64_t>(*PTAPEBACKGROUND()));
+    }
+
+    CHyprColor tapeActiveBackgroundColor() {
+        const auto ACCENT =
+            primaryGradientColor(Hypro::hyprActiveBorder(), CHyprColor{0xffffffffULL});
+        return tintColor(tapeBackgroundColor(), ACCENT, 0.08);
+    }
+
+    CHyprColor tapeDropBorderColor() {
+        return CHyprColor(static_cast<uint64_t>(*PTAPEDROPBORDER()));
+    }
+
+    CHyprColor tapeDropBackgroundColor() {
+        return tintColor(tapeBackgroundColor(), tapeDropBorderColor(), 0.12);
+    }
+
+    CHyprColor tapePlaceholderBackgroundColor() {
+        const auto BASE = tapeBackgroundColor();
+        return BASE.modifyA(static_cast<float>(BASE.a * 0.5F));
     }
 
     double easeOutCubic(double t) {
@@ -137,7 +187,7 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
     pMonitor(monitor), options(std::move(options_)) {
     animationStartedAt   = Time::steadyNow();
     filterMode           = options.startInFilterMode;
-    monitorScope         = Hypro::CMonitorScope(configStringOr(PMONITORSCOPE(), "all"));
+    monitorScope         = Hypro::CMonitorScope(*PMONITORSCOPE());
     initialFocusedWindow = Desktop::focusState()->window();
     if (monitorScope.perMonitor() && monitor != Desktop::focusState()->monitor())
         initialFocusedWindow = monitor->m_activeWorkspace ?
@@ -147,10 +197,10 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
         initialFocusedWindow->m_workspace :
         (pMonitor ? pMonitor->m_activeWorkspace : nullptr);
 
-    windowOrder    = trimmedLower(configStringOr(PWINDOWORDER(), "mru"));
-    navigationWrap = *PNAVIGATIONWRAP() != 0;
-    animationStyle = trimmedLower(configStringOr(PANIMATION(), "workspace_zoom"));
-    auto initial   = trimmedLower(configStringOr(PINITIALSELECTION(), "first"));
+    windowOrder    = trimmedLower(*PWINDOWORDER());
+    navigationWrap = *PNAVIGATIONWRAP();
+    animationStyle = trimmedLower(*PANIMATION());
+    auto initial   = trimmedLower(*PINITIALSELECTION());
     if (initial == "auto")
         initial = windowOrder == "mru" ? "previous" : "pointer";
     if (windowOrder == "mru" || initial == "previous") {
@@ -320,8 +370,7 @@ void CCombinedOverview::collectWindows() {
         for (const auto& entry : allWindows)
             ids.push_back(entry.window->metadata().stableID());
         indices = mruOrder.order(ids);
-    } else if (ORDER == "app" || ORDER == "application" || ORDER == "application_grouped" ||
-               ORDER == "group_app" || ORDER == "group_by_app" || ORDER == "grouped_by_app") {
+    } else if (ORDER == "app" || ORDER == "application") {
         std::vector<std::string> keys;
         keys.reserve(allWindows.size());
         for (size_t i = 0; i < allWindows.size(); ++i) {
@@ -394,7 +443,7 @@ void CCombinedOverview::collectWorkspaces() {
         if (!monitorScope.showsAllWorkspaces() &&
             !monitorScope.includes(MONITOR, workspace->m_monitor.lock()))
             continue;
-        if (workspaceIsSpecial(workspace) && *PTAPESHOWSPECIALS() == 0)
+        if (workspaceIsSpecial(workspace) && !*PTAPESHOWSPECIALS())
             continue;
         list.push_back(workspace);
     }
@@ -408,7 +457,7 @@ void CCombinedOverview::collectWorkspaces() {
         workspaces.push_back({.workspace = workspace, .item = std::move(item)});
     }
 
-    if (*PSHOWNEWWORKSPACE() != 0) {
+    if (*PSHOWNEWWORKSPACE()) {
         workspaces.push_back({
             .workspace = nullptr,
             .item =
@@ -478,7 +527,7 @@ void CCombinedOverview::updateTapeLayout() {
     tapeOptions.gap     = std::max<double>(0.0, static_cast<double>(*PTAPEGAP()));
     tapeOptions.height  = std::max<double>(1.0, static_cast<double>(*PTAPEHEIGHT()));
 
-    const auto edge = Hypro::tapeEdge(configStringOr(PTAPEPOSITION(), "top"));
+    const auto edge = Hypro::tapeEdge(*PTAPEPOSITION());
     tapeLayout = Hypro::layoutMonitorTape(tapeItems(), {MONITOR->m_size.x, MONITOR->m_size.y}, edge,
                                           tapeOptions, tapeScroll);
     tapeScroll = tapeLayout.scrollOffset;
@@ -831,35 +880,6 @@ void CCombinedOverview::touchCancel() {
     damage();
 }
 
-bool CCombinedOverview::swipeBegin(uint32_t fingers) {
-    if (closing)
-        return false;
-    swipeActive  = true;
-    swipeFingers = fingers;
-    swipeAccum   = {};
-    return true;
-}
-
-bool CCombinedOverview::swipeUpdate(uint32_t fingers, Vector2D delta) {
-    if (!swipeActive)
-        return false;
-    swipeFingers = fingers;
-    swipeAccum += delta;
-    return true;
-}
-
-bool CCombinedOverview::swipeEnd(bool cancelled) {
-    if (!swipeActive)
-        return false;
-    swipeActive = false;
-    const double along  = tapeLayout.vertical ? swipeAccum.y : swipeAccum.x;
-    const double across = tapeLayout.vertical ? swipeAccum.x : swipeAccum.y;
-    if (!cancelled && swipeFingers >= 2 && std::abs(along) > std::abs(across) &&
-        std::abs(along) >= 80.0)
-        moveWorkspaceSelection(along < 0 ? 1 : -1);
-    return true;
-}
-
 void CCombinedOverview::moveSelection(int dx, int dy) {
     if (previews.empty())
         return;
@@ -906,7 +926,7 @@ void CCombinedOverview::selectWorkspace(int index, bool switchWorkspace) {
             if (!monitorScope.showsAllWorkspaces() &&
                 !monitorScope.includes(pMonitor.lock(), TARGET_MONITOR))
                 return;
-            if (*PMOVETOOVERVIEWMONITOR() != 0) {
+            if (*PMOVETOOVERVIEWMONITOR()) {
                 if (const auto OVERVIEW_MONITOR = pMonitor.lock()) {
                     moveWorkspaceToOverviewMonitor(workspace);
                     TARGET_MONITOR = OVERVIEW_MONITOR;
@@ -924,7 +944,7 @@ void CCombinedOverview::selectWorkspace(int index, bool switchWorkspace) {
 }
 
 void CCombinedOverview::moveWorkspaceToOverviewMonitor(const PHLWORKSPACE& workspace) {
-    if (*PMOVETOOVERVIEWMONITOR() == 0 || !workspace)
+    if (!*PMOVETOOVERVIEWMONITOR() || !workspace)
         return;
     const auto MONITOR = pMonitor.lock();
     if (!MONITOR || workspace->m_monitor.lock() == MONITOR)
@@ -969,7 +989,7 @@ void CCombinedOverview::switchToWorkspaceNumber(int number) {
         return;
 
     auto targetMonitor = workspace->m_monitor.lock();
-    if (*PMOVETOOVERVIEWMONITOR() != 0) {
+    if (*PMOVETOOVERVIEWMONITOR()) {
         moveWorkspaceToOverviewMonitor(workspace);
         targetMonitor = MONITOR;
     }
@@ -1166,7 +1186,7 @@ void CCombinedOverview::focusWindow(const PHLWINDOW& window, bool bring, bool re
 
     // Clicking a window on another workspace must switch to that workspace first.
     if (window->m_workspace) {
-        if (*PMOVETOOVERVIEWMONITOR() != 0) {
+        if (*PMOVETOOVERVIEWMONITOR()) {
             moveWorkspaceToOverviewMonitor(window->m_workspace);
             if (const auto MONITOR = pMonitor.lock();
                 MONITOR && MONITOR->m_activeWorkspace != window->m_workspace)
@@ -1187,7 +1207,7 @@ void CCombinedOverview::focusWindow(const PHLWINDOW& window, bool bring, bool re
 double CCombinedOverview::animationVisibleAmount() const {
     const Config::INTEGER DURATION_MS = closing ? std::max<Config::INTEGER>(0, *PANIMATIONOUTMS()) :
                                                   std::max<Config::INTEGER>(0, *PANIMATIONINMS());
-    if (animationStyle == "none" || DURATION_MS <= 0)
+    if (!Hypro::hyprAnimationsEnabled() || animationStyle == "none" || DURATION_MS <= 0)
         return closing ? 0.0 : 1.0;
 
     const auto ELAPSED_MS =
@@ -1200,7 +1220,7 @@ bool CCombinedOverview::animationComplete() const {
     if (!closing)
         return false;
     const auto DURATION_MS = std::max<Config::INTEGER>(0, *PANIMATIONOUTMS());
-    if (animationStyle == "none" || DURATION_MS <= 0)
+    if (!Hypro::hyprAnimationsEnabled() || animationStyle == "none" || DURATION_MS <= 0)
         return true;
     const auto ELAPSED_MS =
         std::chrono::duration<double, std::milli>(Time::steadyNow() - animationStartedAt).count();
@@ -1257,7 +1277,7 @@ void CCombinedOverview::damage() {
 }
 
 bool CCombinedOverview::backgroundBlurEnabled() const {
-    return *PBACKGROUNDBLUR() > 0 && !occludesScene();
+    return Hypro::hyprBlurEnabled() && !occludesScene();
 }
 
 bool CCombinedOverview::occludesScene() const {
@@ -1451,7 +1471,7 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
         if (box.x + box.w + BORDER <= 0 || box.x - BORDER >= MONITOR->m_size.x ||
             box.y + box.h + BORDER <= 0 || box.y - BORDER >= MONITOR->m_size.y)
             continue;
-        CBox       px = toPixelBox(box, SCALE).round();
+        CBox       px       = toPixelBox(box, SCALE).round();
         const bool SELECTED = inputActive && activeSelection == EActiveSelection::WORKSPACE &&
             (int)i == selectedWorkspaceIndex;
         const bool DROP = (int)i == dropWorkspace;
@@ -1467,7 +1487,7 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
 
     Render::IHyprRenderer::addPassElement(ctx, makeUnique<CHyproPassElement>(m_self, false));
 
-    if (*PTAPELIVEPREVIEWS() != 0) {
+    if (*PTAPELIVEPREVIEWS()) {
         // Higher-fidelity workspace thumbnails: render each workspace's actual
         // windows (no activation, wallpaper clear, or shell layers) scaled into
         // its tape tile. The settled overview stays event-driven.
@@ -1502,42 +1522,40 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
     if (BORDER > 0) {
         const int INNER_ROUND = std::max(
             2, static_cast<int>(std::round(std::min(2.0 * BORDER, 10.0) * MONITOR->m_scale)));
-        const auto ADD_BORDER = [&](const CBox& box, const CHyprColor& color) {
+        const auto ADD_BORDER = [&](const CBox& box, const Config::CGradientValueData& gradient) {
             CBorderPassElement::SBorderData border;
             border.box        = box;
-            border.grad1      = Config::CGradientValueData(color);
+            border.grad1      = multiplyAlphaGradient(gradient, VISIBLE);
             border.borderSize = BORDER;
             border.round      = INNER_ROUND;
             border.a          = 1.F;
             Render::IHyprRenderer::addPassElement(ctx, makeUnique<CBorderPassElement>(border));
         };
 
+        const auto& ACTIVE_BORDER   = Hypro::hyprActiveBorder();
+        const auto& INACTIVE_BORDER = Hypro::hyprInactiveBorder();
+
         // Composite configured (possibly translucent) borders over the tile backing so
         // the border ring is opaque and masks square content corners completely.
-        const auto TAPE_BACKING   = CHyprColor(static_cast<uint64_t>(*PTAPEBACKGROUND()));
-        const auto TAPE_ACTIVE_BK = CHyprColor(static_cast<uint64_t>(*PTAPEACTIVEBG()));
-        const auto TAPE_DROP_BK   = CHyprColor(static_cast<uint64_t>(*PTAPEDROPBG()));
-        const auto TAPE_NORMAL =
-            opaqueOver(CHyprColor(static_cast<uint64_t>(*PTAPEBORDER())), TAPE_BACKING);
-        const auto TAPE_ACTIVE =
-            opaqueOver(CHyprColor(static_cast<uint64_t>(*PTAPEACTIVEBORDER())), TAPE_ACTIVE_BK);
+        const auto TAPE_BACKING   = tapeBackgroundColor();
+        const auto TAPE_ACTIVE_BK = tapeActiveBackgroundColor();
+        const auto TAPE_DROP_BK   = tapeDropBackgroundColor();
+        const auto TAPE_NORMAL    = opaqueOverGradient(INACTIVE_BORDER, TAPE_BACKING);
+        const auto TAPE_ACTIVE    = opaqueOverGradient(ACTIVE_BORDER, TAPE_ACTIVE_BK);
         const auto TAPE_DROP =
-            opaqueOver(CHyprColor(static_cast<uint64_t>(*PTAPEDROPBORDER())), TAPE_DROP_BK);
+            opaqueOverGradient(Config::CGradientValueData(tapeDropBorderColor()), TAPE_DROP_BK);
         for (const auto& tape : tapeFrames) {
-            const auto& COLOR = tape.dropTarget ? TAPE_DROP :
-                tape.selected                   ? TAPE_ACTIVE :
-                                                  TAPE_NORMAL;
-            ADD_BORDER(tape.boxPx, multiplyAlpha(COLOR, VISIBLE));
+            const auto& GRADIENT = tape.dropTarget ? TAPE_DROP :
+                tape.selected                      ? TAPE_ACTIVE :
+                                                     TAPE_NORMAL;
+            ADD_BORDER(tape.boxPx, GRADIENT);
         }
 
         const auto GRID_BACKING = CHyprColor(static_cast<uint64_t>(*PBACKGROUND()));
-        const auto GRID_NORMAL =
-            opaqueOver(CHyprColor(static_cast<uint64_t>(*PBORDER())), GRID_BACKING);
-        const auto GRID_HOVER =
-            opaqueOver(CHyprColor(static_cast<uint64_t>(*PHOVERBORDER())), GRID_BACKING);
+        const auto GRID_NORMAL  = opaqueOverGradient(INACTIVE_BORDER, GRID_BACKING);
+        const auto GRID_HOVER   = opaqueOverGradient(ACTIVE_BORDER, GRID_BACKING);
         for (const auto& tile : frameTiles)
-            ADD_BORDER(tile.tilePx,
-                       multiplyAlpha(tile.selected ? GRID_HOVER : GRID_NORMAL, VISIBLE));
+            ADD_BORDER(tile.tilePx, tile.selected ? GRID_HOVER : GRID_NORMAL);
     }
 
     Render::IHyprRenderer::addPassElement(ctx, makeUnique<CHyproPassElement>(m_self, true));
@@ -1570,10 +1588,10 @@ void CCombinedOverview::drawBackground(Render::CRenderContext& ctx) {
     const int  BORDER = static_cast<int>(std::max<Config::INTEGER>(0, *PBORDERSIZE()));
 
     const int  TAPE_BORDER         = BORDER;
-    const auto TAPE_BG             = CHyprColor(static_cast<uint64_t>(*PTAPEBACKGROUND()));
-    const auto TAPE_ACTIVE_BG      = CHyprColor(static_cast<uint64_t>(*PTAPEACTIVEBG()));
-    const auto TAPE_PLACEHOLDER_BG = CHyprColor(static_cast<uint64_t>(*PTAPEPLACEHOLDER()));
-    const auto TAPE_DROP_BG        = CHyprColor(static_cast<uint64_t>(*PTAPEDROPBG()));
+    const auto TAPE_BG             = tapeBackgroundColor();
+    const auto TAPE_ACTIVE_BG      = tapeActiveBackgroundColor();
+    const auto TAPE_PLACEHOLDER_BG = tapePlaceholderBackgroundColor();
+    const auto TAPE_DROP_BG        = tapeDropBackgroundColor();
 
     for (const auto& tape : tapeFrames) {
         const auto&  COLOR_BG      = tape.dropTarget ? TAPE_DROP_BG :
@@ -1586,7 +1604,7 @@ void CCombinedOverview::drawBackground(Render::CRenderContext& ctx) {
         Render::GL::gl()->renderRect(ctx, tape.boxPx, multiplyAlpha(COLOR_BG, VISIBLE),
                                      {.damage = &FULL_DAMAGE, .round = ROUND});
 
-        if (*PTAPELIVEPREVIEWS() != 0 || tape.placeholder || tape.index >= workspaces.size())
+        if (*PTAPELIVEPREVIEWS() || tape.placeholder || tape.index >= workspaces.size())
             continue;
 
         const auto WORKSPACE = workspaces[tape.index].workspace;
@@ -1645,18 +1663,17 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
     const double VISIBLE     = animationVisibleAmount();
     CRegion      FULL_DAMAGE = {0, 0, INT16_MAX, INT16_MAX};
 
-    const bool   SHOW_TEXT      = *PSHOWWINDOWTEXT() != 0;
+    const bool   SHOW_TEXT      = *PSHOWWINDOWTEXT();
     const bool   SHOW_FILTER    = filterMode || !filterQuery.empty();
     const bool   TRUNCATED      = previews.size() < matchedWindowCount;
     const bool   SHOW_PROMPT    = SHOW_FILTER || TRUNCATED;
-    const auto   TEXT_COLOR     = CHyprColor(static_cast<uint64_t>(*PWINDOWTEXTCOLOR()));
-    const auto   TEXT_BACKPLATE = CHyprColor(static_cast<uint64_t>(*PWINDOWTEXTBACKPLATE()));
+    const auto   TEXT_COLOR     = CHyprColor(static_cast<uint64_t>(*PTEXTCOLOR()));
+    const auto   TEXT_BACKPLATE = CHyprColor(static_cast<uint64_t>(*PTEXTBACKPLATE()));
     const int    TEXT_SIZE = static_cast<int>(std::max<Config::INTEGER>(1, *PWINDOWTEXTSIZE()));
     const int    TEXT_PADDING =
         std::max(0, static_cast<int>(std::round(*PWINDOWTEXTPADDING() * SCALE)));
     const int  TEXT_FONT_SIZE = std::max(1, static_cast<int>(std::round(TEXT_SIZE * SCALE)));
-    const auto TEXT_FONT =
-        SHOW_TEXT || SHOW_PROMPT ? configStringOr(PWINDOWTEXTFONT(), "Sans") : std::string{};
+    const auto TEXT_FONT      = Hypro::hyprFontFamily();
 
     labels.beginFrame();
 
@@ -1700,8 +1717,7 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
         }
     }
 
-    const auto TAPE_TEXT_COLOR = CHyprColor(static_cast<uint64_t>(*PTAPETEXT()));
-    const int  TAPE_TEXT_SIZE = std::max(1, static_cast<int>(std::round(*PTAPETEXTSIZE() * SCALE)));
+    const int TAPE_TEXT_SIZE = std::max(1, static_cast<int>(std::round(*PTAPETEXTSIZE() * SCALE)));
     for (const auto& tape : tapeFrames) {
         if (tape.index >= workspaces.size())
             continue;
@@ -1718,13 +1734,12 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
             Render::GL::gl()->renderRect(ctx, dot.copy().expand(2 * SCALE).round(),
                                          multiplyAlpha(TEXT_BACKPLATE, VISIBLE),
                                          {.damage = &FULL_DAMAGE, .round = radius * 2});
-            Render::GL::gl()->renderRect(ctx, dot, multiplyAlpha(TAPE_TEXT_COLOR, VISIBLE),
+            Render::GL::gl()->renderRect(ctx, dot, multiplyAlpha(TEXT_COLOR, VISIBLE),
                                          {.damage = &FULL_DAMAGE, .round = radius});
         }
-        const auto monitorLabel = trimmedLower(configStringOr(PTAPEMONITORLABEL(), "off"));
-        const bool SHOW_MONITOR_NUMBERS =
-            monitorLabel == "number" || monitorLabel == "numbers" || monitorLabel == "numeric";
-        const bool SHOW_MONITOR_NAMES = monitorLabel == "name" || monitorLabel == "names";
+        const auto               monitorLabel         = trimmedLower(*PTAPEMONITORLABEL());
+        const bool               SHOW_MONITOR_NUMBERS = monitorLabel == "number";
+        const bool               SHOW_MONITOR_NAMES   = monitorLabel == "name";
         std::vector<std::string> lines{LABEL};
         if (monitorScope.showsAllWorkspaces() && entry.workspace &&
             (SHOW_MONITOR_NUMBERS || SHOW_MONITOR_NAMES)) {
@@ -1742,8 +1757,8 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
             }
         }
         const int  MAX_WIDTH = std::max(1, static_cast<int>(tape.boxPx.w - 8.0 * SCALE));
-        const auto TEXT = labels.textureForLines(lines, TAPE_TEXT_SIZE, MAX_WIDTH, TAPE_TEXT_COLOR,
-                                                 TEXT_FONT.empty() ? "Sans" : TEXT_FONT);
+        const auto TEXT =
+            labels.textureForLines(lines, TAPE_TEXT_SIZE, MAX_WIDTH, TEXT_COLOR, TEXT_FONT);
         if (!TEXT.texture)
             continue;
         const double fit = std::min(1.0, (tape.boxPx.h - 8.0 * SCALE) / TEXT.size.y);
@@ -1783,8 +1798,8 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
         if (previews.empty() && !filterQuery.empty())
             lines.push_back("No matches");
 
-        const auto TEXT = labels.textureForLines(lines, FONT_SIZE, MAX_WIDTH, TEXT_COLOR,
-                                                 TEXT_FONT.empty() ? "Sans" : TEXT_FONT);
+        const auto TEXT =
+            labels.textureForLines(lines, FONT_SIZE, MAX_WIDTH, TEXT_COLOR, TEXT_FONT);
         if (TEXT.texture) {
             const auto& area = tapeLayout.gridArea;
             CBox        promptBox{

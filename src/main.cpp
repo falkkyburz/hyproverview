@@ -32,24 +32,13 @@ static CHyprSignalListener configReloaded;
 static CHyprSignalListener keyboardKey;
 static CHyprSignalListener mouseButton;
 static CHyprSignalListener mouseAxis;
-static CHyprSignalListener swipeBegin;
-static CHyprSignalListener swipeUpdate;
-static CHyprSignalListener swipeEnd;
 
-static bool                swipeOpenTracking   = false;
-static bool                swipeOpenedOverview = false;
-static uint32_t            swipeOpenFingers    = 0;
-static Vector2D            swipeOpenAccum;
-
-bool overviewSessionAllowed() {
+bool                       overviewSessionAllowed() {
     const auto& manager = SessionLock::mgr();
     return manager && !manager->isSessionLocked();
 }
 
 static void discardSessionState() {
-    swipeOpenTracking = swipeOpenedOverview = false;
-    swipeOpenFingers = 0;
-    swipeOpenAccum = {};
     clearConsumedInput();
     if (Overview::controller().active())
         closeOverviewImmediately();
@@ -81,9 +70,9 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         throw std::runtime_error("[hyproverview] Version mismatch");
     }
 
-#define REGISTER_SETTING(factory, valueType, name, key, description, initial)                      \
-    addConfigValue(                                                                                \
-        makeShared<Config::Values::factory>("plugin:hyproverview:" key, description, initial));
+#define REGISTER_SETTING(factory, valueType, name, key, description, initial, options)             \
+    addConfigValue(makeShared<Config::Values::factory>("plugin:hyproverview:" key, description,    \
+                                                       initial, options));
     HYPRO_SETTINGS(REGISTER_SETTING)
 #undef REGISTER_SETTING
 
@@ -142,82 +131,6 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
             if (overviewSessionAllowed())
                 handleOverviewAxis(event, info);
         });
-    swipeBegin = Event::bus()->m_events.gesture.swipe.begin.listen(
-        [](const IPointer::SSwipeBeginEvent& event, Event::SCallbackInfo& info) {
-            // With the built-in gesture disabled, leave all swipes to Hyprland so
-            // user-configured hl.gesture callbacks can drive the overview.
-            if (!overviewSessionAllowed() || *HyproConfig::PGESTUREOPEN() == 0)
-                return;
-
-            if (auto view = Overview::controller().active(); view && !view->isSuspended()) {
-                info.cancelled = view->swipeBegin(event.fingers);
-                return;
-            }
-
-            swipeOpenTracking   = false;
-            swipeOpenedOverview = false;
-            if (event.fingers != static_cast<uint32_t>(*HyproConfig::PGESTUREFINGERS()))
-                return;
-
-            swipeOpenTracking = true;
-            swipeOpenFingers  = event.fingers;
-            swipeOpenAccum    = {};
-            info.cancelled    = true;
-        });
-    swipeUpdate = Event::bus()->m_events.gesture.swipe.update.listen(
-        [](const IPointer::SSwipeUpdateEvent& event, Event::SCallbackInfo& info) {
-            if (!overviewSessionAllowed() || *HyproConfig::PGESTUREOPEN() == 0)
-                return;
-
-            if (auto view = Overview::controller().active(); view && !view->isSuspended()) {
-                if (swipeOpenedOverview) {
-                    info.cancelled = true;
-                    return;
-                }
-                info.cancelled = view->swipeUpdate(event.fingers, event.delta);
-                return;
-            }
-
-            if (!swipeOpenTracking)
-                return;
-
-            info.cancelled = true;
-            swipeOpenAccum += event.delta;
-            const double DISTANCE =
-                std::max<double>(1.0, static_cast<double>(*HyproConfig::PGESTUREDISTANCE()));
-            if (swipeOpenAccum.y > -DISTANCE ||
-                std::abs(swipeOpenAccum.y) <= std::abs(swipeOpenAccum.x))
-                return;
-
-            Hypro::SOverviewCommand command;
-            command.action    = Hypro::EOverviewAction::OPEN;
-            const auto RESULT = runHyproCommand(command);
-            if (RESULT.success) {
-                swipeOpenTracking   = false;
-                swipeOpenedOverview = true;
-            }
-        });
-    swipeEnd = Event::bus()->m_events.gesture.swipe.end.listen(
-        [](const IPointer::SSwipeEndEvent& event, Event::SCallbackInfo& info) {
-            if (!overviewSessionAllowed() || *HyproConfig::PGESTUREOPEN() == 0)
-                return;
-
-            if (auto view = Overview::controller().active()) {
-                if (swipeOpenedOverview) {
-                    info.cancelled      = true;
-                    swipeOpenedOverview = false;
-                    return;
-                }
-                info.cancelled = view->swipeEnd(event.cancelled);
-                return;
-            }
-
-            if (swipeOpenTracking) {
-                info.cancelled    = true;
-                swipeOpenTracking = false;
-            }
-        });
-
     HyprlandAPI::reloadConfig();
 
     HyprlandAPI::addNotification(PHANDLE, "[hyproverview] Overview initialized",
@@ -235,11 +148,6 @@ APICALL EXPORT void PLUGIN_EXIT() {
     keyboardKey.reset();
     mouseButton.reset();
     mouseAxis.reset();
-    swipeBegin.reset();
-    swipeUpdate.reset();
-    swipeEnd.reset();
-    swipeOpenTracking   = false;
-    swipeOpenedOverview = false;
     resetOverviewInput();
     closeOverviewImmediately();
     shutdownRenderHooks();

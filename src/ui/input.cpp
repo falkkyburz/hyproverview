@@ -68,8 +68,7 @@ static Hypro::SKeyBindings activeKeyBindings() {
             configured[i] = *KEY_SET_SETTINGS[i]();
     }
 
-    auto bindings = Hypro::compileKeyBindings(
-        Hypro::resolveKeySpecs(OVERRIDES, configured, *HyproConfig::PKEYSGO()));
+    auto bindings = Hypro::compileKeyBindings(Hypro::resolveKeySpecs(OVERRIDES, configured));
     for (const auto& invalid : bindings.invalid)
         LOG(Log::WARN, "[hyproverview] ignoring invalid key binding {}", invalid);
     return bindings;

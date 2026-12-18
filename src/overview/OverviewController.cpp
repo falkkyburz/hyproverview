@@ -68,7 +68,7 @@ namespace Overview {
     void CController::routePointer(const Vector2D& globalPos) {
         // Keep a grab on its source until release, even across output boundaries.
         if (!m_active || m_views.size() < 2 || m_active->closing || m_active->drag.active() ||
-            m_active->filterGrab || m_active->touchActive || m_active->swipeActive)
+            m_active->filterGrab || m_active->touchActive)
             return;
         for (const auto& view : m_views) {
             const auto monitor = view->pMonitor.lock();
