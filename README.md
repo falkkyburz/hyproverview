@@ -163,6 +163,8 @@ Every input mode works on its own and in combination:
   unbound Alt/Super shortcuts and modifier keys pass through to Hyprland.
   `/` enters/leaves filter mode. Type to filter, use `Backspace` to edit and
   `Ctrl+u` to clear. Arrow keys navigate the results; plain WASD types text.
+  The filter strip stays reserved, so opening or closing search never moves
+  window tiles.
   In the embedded textbox, click to place the caret, use `Home`/`End` to move
   it, or use `Shift+Left`/`Shift+Right` to select text. `Delete` removes the
   next character. Each monitor keeps its own query until the overview closes.

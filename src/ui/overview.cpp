@@ -499,14 +499,12 @@ void CCombinedOverview::updateGridLayout() {
     }
 
     Hypro::SWindowGridOptions gridOptions;
-    gridOptions.margin = std::max<double>(0.0, static_cast<double>(*PMARGIN()));
-    gridOptions.gap    = std::max<double>(0.0, static_cast<double>(*PGAP()));
-    auto area = tapeLayout.gridArea;
-    if (filterMode) {
-        const auto reserved = std::min(area.h / 3, FILTER_HEIGHT + 2 * FILTER_MARGIN);
-        area.y += reserved;
-        area.h -= reserved;
-    }
+    gridOptions.margin  = std::max<double>(0.0, static_cast<double>(*PMARGIN()));
+    gridOptions.gap     = std::max<double>(0.0, static_cast<double>(*PGAP()));
+    auto       area     = tapeLayout.gridArea;
+    const auto reserved = std::min(area.h / 3, FILTER_HEIGHT + 2 * FILTER_MARGIN);
+    area.y += reserved;
+    area.h -= reserved;
     gridLayout = Hypro::layoutWindowGrid(gridSizes, area, gridOptions);
 }
 
@@ -1072,7 +1070,6 @@ void CCombinedOverview::toggleFilterMode() {
     stopKeyRepeat();
     resetFilterBox();
     filterMode = !filterMode;
-    updateGridLayout();
     damage();
 }
 
