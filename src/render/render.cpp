@@ -9,6 +9,7 @@
 #include <hyprland/src/Compositor.hpp>
 #include <hyprland/src/animation/WorkspaceAnimationController.hpp>
 #include <hyprland/src/config/ConfigValue.hpp>
+#include <hyprland/src/debug/Overlay.hpp>
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 #include <hyprland/src/desktop/view/LayerSurface.hpp>
@@ -22,6 +23,7 @@
 #include <hyprland/src/helpers/math/Math.hpp>
 #include <hyprland/src/helpers/time/Time.hpp>
 #include <hyprland/src/output/Monitor.hpp>
+#include <hyprland/src/state/MonitorState.hpp>
 #include <hyprland/src/plugins/HookSystem.hpp>
 #include <hyprland/src/render/Context.hpp>
 #include <hyprland/src/render/OpenGL.hpp>
@@ -77,6 +79,7 @@ namespace {
     using damage_surface_t     = void (*)(void* thisptr, SP<CWLSurfaceResource> pSurface, double x,
                                           double y, double scale);
     using surface_opaque_region_t = CRegion (*)(void* thisptr, CRenderContext& ctx);
+    using debug_overlay_draw_t    = void (*)(void* thisptr, CRenderContext& ctx);
 
     CFunctionHook*         g_renderWorkspaceHook     = nullptr;
     CFunctionHook*         g_renderTextureHook       = nullptr;
@@ -87,6 +90,7 @@ namespace {
     CFunctionHook*         g_isSolitaryBlockedHook   = nullptr;
     CFunctionHook*         g_damageSurfaceHook       = nullptr;
     CFunctionHook*         g_surfaceOpaqueRegionHook = nullptr;
+    CFunctionHook*         g_debugOverlayDrawHook    = nullptr;
     void*                  g_renderWindow            = nullptr;
     bool                   g_hooksInitialized        = false;
 
@@ -307,6 +311,15 @@ namespace {
         return ((surface_opaque_region_t)g_surfaceOpaqueRegionHook->m_original)(thisptr, ctx);
     }
 
+    // Hyprland draws its debug overlay before RENDER_LAST_MOMENT, where the overview
+    // draws over it. Suppress that pass and draw the overlay again after the overview.
+    void hookDebugOverlayDraw(void* thisptr, CRenderContext& ctx) {
+        const auto MONITOR = ctx.m_data.pMonitor.lock();
+        if (MONITOR && overviewActiveForMonitor(MONITOR))
+            return;
+        ((debug_overlay_draw_t)g_debugOverlayDrawHook->m_original)(thisptr, ctx);
+    }
+
     void releaseHook(CFunctionHook*& hook) {
         if (!hook)
             return;
@@ -325,6 +338,7 @@ namespace {
         releaseHook(g_isSolitaryBlockedHook);
         releaseHook(g_damageSurfaceHook);
         releaseHook(g_surfaceOpaqueRegionHook);
+        releaseHook(g_debugOverlayDrawHook);
         g_renderWindow         = nullptr;
         g_hooksInitialized     = false;
         g_overviewScaledRender = false;
@@ -508,6 +522,55 @@ static void render_monitor_wallpaper_at_box(CRenderContext& ctx, PHLMONITOR moni
     }
 }
 
+// Draw monitor shell layers (bars, docks) scaled into a workspace thumbnail. Layer
+// surfaces belong to the monitor rather than the workspace, so every thumbnail of a
+// workspace on that monitor shows the monitor's current bar contents.
+static void render_monitor_layers_at_box(CRenderContext& ctx, PHLMONITOR monitor, const CBox& box,
+                                         float alpha, uint32_t layerIndex) {
+    if (!monitor || box.empty() || monitor->m_size.x <= 1.0 || monitor->m_size.y <= 1.0 ||
+        layerIndex >= monitor->m_layerSurfaceLayers.size())
+        return;
+
+    for (const auto& ref : monitor->m_layerSurfaceLayers[layerIndex]) {
+        const auto LAYER = ref.lock();
+        if (!LAYER || !LAYER->mapped() || (LAYER->m_flags & Desktop::View::LAYER_FLAG_DEAD))
+            continue;
+        const auto SURFACE = LAYER->wlSurface();
+        if (!SURFACE)
+            continue;
+        const auto RESOURCE = SURFACE->resource();
+        if (!RESOURCE || !RESOURCE->m_current.texture)
+            continue;
+
+        const CBox& GEOMETRY = LAYER->m_geometry;
+        if (GEOMETRY.w <= 1.0 || GEOMETRY.h <= 1.0)
+            continue;
+
+        const double NX = (GEOMETRY.x - monitor->m_position.x) / monitor->m_size.x;
+        const double NY = (GEOMETRY.y - monitor->m_position.y) / monitor->m_size.y;
+        const double NW = GEOMETRY.w / monitor->m_size.x;
+        const double NH = GEOMETRY.h / monitor->m_size.y;
+        if (NX + NW <= 0.0 || NY + NH <= 0.0 || NX >= 1.0 || NY >= 1.0)
+            continue;
+
+        const CBox LAYER_BOX{
+            box.x + NX * box.w,
+            box.y + NY * box.h,
+            NW * box.w,
+            NH * box.h,
+        };
+        if (LAYER_BOX.w <= 0 || LAYER_BOX.h <= 0)
+            continue;
+
+        CTexPassElement::SRenderData data;
+        data.tex     = RESOURCE->m_current.texture;
+        data.box     = LAYER_BOX;
+        data.clipBox = box;
+        data.a       = alpha * LAYER->alpha().getTotal();
+        IHyprRenderer::addPassElement(ctx, makeUnique<CTexPassElement>(std::move(data)));
+    }
+}
+
 void render_workspace_windows_at_box(CRenderContext& ctx, PHLMONITOR monitor,
                                      PHLWORKSPACE workspace, const Time::steady_tp& time, CBox box,
                                      float alpha, std::span<const PHLWINDOW> windows) {
@@ -524,6 +587,7 @@ void render_workspace_windows_at_box(CRenderContext& ctx, PHLMONITOR monitor,
     // Draw the monitor's wallpaper/background layer scaled into the thumbnail first,
     // so empty workspaces (and uncovered areas) show wallpaper instead of transparency.
     render_monitor_wallpaper_at_box(ctx, SOURCE, box, alpha);
+    render_monitor_layers_at_box(ctx, SOURCE, box, alpha, ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM);
 
     // Compose the thumbnail from each window's goal geometry instead of rendering
     // the live workspace scene, so layout animations do not make thumbnails flicker.
@@ -566,6 +630,7 @@ void render_workspace_windows_at_box(CRenderContext& ctx, PHLMONITOR monitor,
 
     DRAW_WINDOWS(false);
     DRAW_WINDOWS(true);
+    render_monitor_layers_at_box(ctx, SOURCE, box, alpha, ZWLR_LAYER_SHELL_V1_LAYER_TOP);
 }
 
 void render_monitor_background(CRenderContext& ctx, PHLMONITOR monitor, const Time::steady_tp& time,
@@ -682,6 +747,14 @@ bool initializeRenderHooks() {
         return false;
     }
 
+    // The debug overlay symbol is optional; keep working (without redrawing the
+    // overlay in front) if Hyprland's ABI does not expose it.
+    if (resolveSymbol("_ZN5Debug8COverlay4drawERN6Render14CRenderContextE")) {
+        hookSymbol("Debug::COverlay::draw",
+                   "_ZN5Debug8COverlay4drawERN6Render14CRenderContextE",
+                   (void*)&hookDebugOverlayDraw, g_debugOverlayDrawHook);
+    }
+
     g_hooksInitialized     = true;
     g_overviewScaledRender = false;
     g_overviewScaledClip.reset();
@@ -698,6 +771,24 @@ void shutdownRenderHooks() {
 
 void setOverviewRenderCallback(OverviewRenderCallback callback) {
     g_overviewRenderCallback = std::move(callback);
+}
+
+void render_debug_overlay_after_overview(CRenderContext& ctx) {
+    if (!g_debugOverlayDrawHook || !g_debugOverlayDrawHook->m_original)
+        return;
+
+    static auto PDEBUGOVERLAY = CConfigValue<Config::BOOL>("debug:overlay");
+    if (*PDEBUGOVERLAY == 0)
+        return;
+
+    const auto MONITOR = ctx.m_data.pMonitor.lock();
+    if (!MONITOR)
+        return;
+    const auto& MONITORS = State::monitorState()->monitors();
+    if (MONITORS.empty() || MONITORS.front() != MONITOR)
+        return;
+
+    ((debug_overlay_draw_t)g_debugOverlayDrawHook->m_original)(Debug::overlay().get(), ctx);
 }
 
 void removeRenderPasses() {

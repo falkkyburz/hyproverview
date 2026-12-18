@@ -108,6 +108,8 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
             if (auto view = Overview::controller().forMonitor(event.monitor))
                 view->render(event.context->get());
+
+            render_debug_overlay_after_overview(event.context->get());
         });
 
     monitorRemoved = Event::bus()->m_events.monitor.removed.listen([](const PHLMONITOR& monitor) {

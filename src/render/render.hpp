@@ -48,5 +48,8 @@ using OverviewRenderCallback =
                        const Time::steady_tp& time, const CBox& geometry)>;
 void setOverviewRenderCallback(OverviewRenderCallback callback);
 
+// Draw Hyprland's debug overlay after the overview so it stays in front when enabled.
+void render_debug_overlay_after_overview(Render::CRenderContext& ctx);
+
 // Remove all render pass elements owned by this plugin from the stored render pass.
 void removeRenderPasses();

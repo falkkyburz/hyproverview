@@ -22,8 +22,11 @@ previews (default 64, clamped to 1-128); filtering still searches every window, 
 counts that give the largest total preview area for the current window shapes.
 
 Workspace tape tiles render each workspace's actual application windows scaled
-into the thumbnail (`tape_live_previews = 1`, default). Set
-`tape_live_previews = 0` for a low-GPU schematic fallback using flat window
+into the thumbnail (`tape_live_previews = 1`, default), together with the source
+monitor's bottom and top layer surfaces (such as bars and docks). Because layer
+surfaces belong to the monitor rather than a workspace, inactive workspace
+thumbnails show the monitor's current bar contents. Overlay layers are excluded.
+Set `tape_live_previews = 0` for a low-GPU schematic fallback using flat window
 rectangles. The overview is event-driven once its open/close animation settles
 (it does not force a refresh every frame). The overview background renders the
 monitor wallpaper/background layer surfaces (e.g. hyprpaper) instead of showing
