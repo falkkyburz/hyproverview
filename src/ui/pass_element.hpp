@@ -1,10 +1,14 @@
 #pragma once
 
 #include <hyprland/src/render/pass/PassElement.hpp>
+#include <hyprland/src/helpers/memory/Memory.hpp>
+
+class CCombinedOverview;
 
 class CHyproPassElement : public IPassElement {
   public:
-    explicit CHyproPassElement(bool foreground) : m_foreground(foreground) {
+    CHyproPassElement(WP<CCombinedOverview> view, bool foreground) :
+        m_view(view), m_foreground(foreground) {
         ;
     }
     ~CHyproPassElement() override = default;
@@ -24,5 +28,6 @@ class CHyproPassElement : public IPassElement {
     }
 
   private:
+    WP<CCombinedOverview> m_view;
     bool m_foreground = false;
 };

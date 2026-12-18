@@ -6,8 +6,19 @@
 namespace Hypro {
     class CMonitorScope {
       public:
-        explicit CMonitorScope(std::string_view setting = "current") :
-            all(trimmedLower(setting) == "all") {}
+        explicit CMonitorScope(std::string_view setting = "current") {
+            const auto mode = trimmedLower(setting);
+            all             = mode == "all";
+            separate        = mode == "per-monitor";
+        }
+
+        bool perMonitor() const {
+            return separate;
+        }
+
+        bool combined() const {
+            return all;
+        }
 
         template <typename Monitor>
         bool includes(const Monitor& target, const Monitor& source) const {
@@ -16,6 +27,7 @@ namespace Hypro {
 
       private:
         bool all;
+        bool separate;
     };
 
     inline void discardQuery(std::string& query) {

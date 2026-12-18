@@ -51,7 +51,7 @@ static void discardSessionState() {
     swipeOpenFingers = 0;
     swipeOpenAccum = {};
     clearConsumedInput();
-    if (g_pOverview)
+    if (Overview::controller().active())
         closeOverviewImmediately();
 }
 
@@ -106,12 +106,12 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
             if (!overviewActive())
                 return;
 
-            if (event.monitor && g_pOverview->pMonitor == event.monitor)
-                g_pOverview->render(event.context->get());
+            if (auto view = Overview::controller().forMonitor(event.monitor))
+                view->render(event.context->get());
         });
 
     monitorRemoved = Event::bus()->m_events.monitor.removed.listen([](const PHLMONITOR& monitor) {
-        if (g_pOverview && g_pOverview->pMonitor == monitor)
+        if (Overview::controller().forMonitor(monitor))
             closeOverviewImmediately();
     });
 
@@ -147,8 +147,8 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
             if (!overviewSessionAllowed() || *HyproConfig::PGESTUREOPEN() == 0)
                 return;
 
-            if (g_pOverview && !g_pOverview->isSuspended()) {
-                info.cancelled = g_pOverview->swipeBegin(event.fingers);
+            if (auto view = Overview::controller().active(); view && !view->isSuspended()) {
+                info.cancelled = view->swipeBegin(event.fingers);
                 return;
             }
 
@@ -167,12 +167,12 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
             if (!overviewSessionAllowed() || *HyproConfig::PGESTUREOPEN() == 0)
                 return;
 
-            if (g_pOverview && !g_pOverview->isSuspended()) {
+            if (auto view = Overview::controller().active(); view && !view->isSuspended()) {
                 if (swipeOpenedOverview) {
                     info.cancelled = true;
                     return;
                 }
-                info.cancelled = g_pOverview->swipeUpdate(event.fingers, event.delta);
+                info.cancelled = view->swipeUpdate(event.fingers, event.delta);
                 return;
             }
 
@@ -200,13 +200,13 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
             if (!overviewSessionAllowed() || *HyproConfig::PGESTUREOPEN() == 0)
                 return;
 
-            if (g_pOverview) {
+            if (auto view = Overview::controller().active()) {
                 if (swipeOpenedOverview) {
                     info.cancelled      = true;
                     swipeOpenedOverview = false;
                     return;
                 }
-                info.cancelled = g_pOverview->swipeEnd(event.cancelled);
+                info.cancelled = view->swipeEnd(event.cancelled);
                 return;
             }
 
@@ -240,6 +240,5 @@ APICALL EXPORT void PLUGIN_EXIT() {
     swipeOpenedOverview = false;
     resetOverviewInput();
     closeOverviewImmediately();
-    setOverviewMonitor(nullptr);
     shutdownRenderHooks();
 }

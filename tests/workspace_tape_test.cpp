@@ -1,4 +1,6 @@
 #include "core/workspace_tape.hpp"
+#include "core/drag_drop.hpp"
+#include "core/window_grid.hpp"
 
 #include <cmath>
 #include <iostream>
@@ -30,6 +32,95 @@ namespace {
             items.push_back(item);
         }
         return items;
+    }
+
+    void testMonitorEdges() {
+        expect(tapeEdge("up") == ETapeEdge::TOP && tapeEdge("down") == ETapeEdge::BOTTOM &&
+                   tapeEdge(" RIGHT ") == ETapeEdge::RIGHT && tapeEdge("left") == ETapeEdge::LEFT &&
+                   tapeEdge("invalid") == ETapeEdge::TOP,
+               "tape edge parsing");
+        auto items             = makeItems(30);
+        items[10].sourceAspect = 0.5;
+        const SWorkspaceTapeOptions options{.marginX = 20, .gap = 10, .height = 100};
+        for (const auto edge :
+             {ETapeEdge::TOP, ETapeEdge::BOTTOM, ETapeEdge::LEFT, ETapeEdge::RIGHT}) {
+            auto        layout = layoutMonitorTape(items, {1200, 600}, edge, options, 0);
+            const auto& grid   = layout.gridArea;
+            const auto& first  = layout.tiles.front();
+            if (edge == ETapeEdge::TOP)
+                expect(near(first.y, 20) && near(grid.y, 130), "top grid inset");
+            if (edge == ETapeEdge::BOTTOM)
+                expect(near(first.y, 480) && near(grid.h, 470), "bottom grid inset");
+            if (edge == ETapeEdge::LEFT)
+                expect(near(first.x, 20) && near(grid.x, 130), "left grid inset");
+            if (edge == ETapeEdge::RIGHT)
+                expect(near(first.x, 1080) && near(grid.w, 1070), "right grid inset");
+            double scroll = 0;
+            ensureWorkspaceTapeSelectionVisible(10, items.size(), layout, scroll);
+            layout           = layoutMonitorTape(items, {1200, 600}, edge, options, scroll);
+            const auto& tile = layout.tiles[10];
+            expect(near(tile.w / tile.h, 0.5), "portrait preview stays upright");
+            expect(layout.vertical ? near(tile.middle().y, 300) : near(tile.middle().x, 600),
+                   "selection centered along tape");
+            expect(workspaceTapeIndexAt(layout, tile.middle()) == 10, "scrolled drop target");
+            expect(workspaceTapeIndexAt(layout, layout.tiles.back().middle()) == -1,
+                   "off-monitor tiles cannot be drop targets");
+        }
+    }
+
+    void testMixedOutputs() {
+        struct Output {
+            double width, height, scale;
+        };
+        auto items               = makeItems(12);
+        items[1].sourceAspect    = 9.0 / 16;
+        items[2].sourceAspect    = 32.0 / 9;
+        items.back().placeholder = true;
+        for (auto output :
+             {Output{1920, 1080, 1}, Output{2160, 3840, 1.5}, Output{5120, 1440, 1.25},
+              Output{1080, 1920, 2}, Output{1280, 720, 1.5}}) {
+            const SSize size{output.width / output.scale, output.height / output.scale};
+            for (auto edge :
+                 {ETapeEdge::TOP, ETapeEdge::BOTTOM, ETapeEdge::LEFT, ETapeEdge::RIGHT}) {
+                auto       layout = layoutMonitorTape(items, size, edge, {.height = 180}, 0);
+                const auto grid =
+                    layoutWindowGrid({{700, 400}, {300, 800}, {640, 360}}, layout.gridArea);
+                for (auto tile : grid.tiles) {
+                    expect(tile.x >= layout.gridArea.x - 1e-6 &&
+                               tile.y >= layout.gridArea.y - 1e-6 &&
+                               tile.x + tile.w <= layout.gridArea.x + layout.gridArea.w + 1e-6 &&
+                               tile.y + tile.h <= layout.gridArea.y + layout.gridArea.h + 1e-6,
+                           "grid fits logical output");
+                    expect(workspaceTapeIndexAt(layout, tile.middle()) == -1, "grid outside tape");
+                }
+                double       scroll = 0;
+                CDragTracker drag;
+                drag.begin(0, grid.tiles.front().middle());
+                for (int i : {0, 1, 2, 11}) {
+                    ensureWorkspaceTapeSelectionVisible(i, items.size(), layout, scroll);
+                    layout = layoutMonitorTape(items, size, edge, {.height = 180}, scroll);
+                    const auto& tile = layout.tiles[i];
+                    expect(
+                        near(tile.w / tile.h,
+                             items[i].sourceAspect > 0 ? items[i].sourceAspect : size.w / size.h),
+                        "source aspect preserved on mixed displays");
+                    expect(tile.x >= -1e-6 && tile.y >= -1e-6 &&
+                               (tile.x + tile.w) * output.scale <= output.width + 1e-6 &&
+                               (tile.y + tile.h) * output.scale <= output.height + 1e-6,
+                           "selected tile fits physical output");
+                    auto point = tile.middle();
+                    point.x    = std::round(point.x * output.scale) / output.scale;
+                    point.y    = std::round(point.y * output.scale) / output.scale;
+                    drag.update(point);
+                    const auto target = drag.targetAt(point, layout, items);
+                    expect(target.workspaceIndex == i &&
+                               target.kind ==
+                                   (i == 11 ? EDropTargetKind::CREATE_WORKSPACE :
+                                              EDropTargetKind::WORKSPACE),
+                           "drop on pixel-rounded tile center");
+                }
+            }
+        }
     }
 
     void testLongTape() {
@@ -286,6 +377,8 @@ namespace {
 }
 
 int main() {
+    testMonitorEdges();
+    testMixedOutputs();
     testTileWidthClamping();
     testLongTape();
     testMixedMonitorTape();

@@ -2,7 +2,7 @@
 
 `hyproverview` is an experimental Hyprland plugin providing a combined overview:
 
-- a horizontal workspace tape along the top with live workspace application thumbnails
+- a workspace tape on any screen edge with live workspace application thumbnails
   (or a low-GPU schematic fallback via `tape_live_previews = 0`)
 - a `hyprwinview`-style grid of all windows below it (live window textures rendered on demand)
 - type-to-filter, keyboard navigation, focus and bring-to-current-workspace
@@ -13,8 +13,9 @@
 - clicking a workspace tile closes the overview and switches its owning monitor to that workspace
 - clicking a window tile closes the overview, switches to that window's workspace, and focuses the window
 
-The overview opens on the focused monitor and by default includes only that
-monitor's windows and workspaces. Live thumbnails fit each source monitor's aspect ratio into
+By default the overview opens on the focused monitor and includes only that
+monitor's windows and workspaces. A dot marks each monitor's active workspaces
+independently of the selection border. Live thumbnails fit each source monitor's aspect ratio into
 the tape. Only visible tiles are rendered. The grid displays at most `max_windows`
 previews (default 64, clamped to 1-128); filtering still searches every window, and a
 "Showing X of Y" prompt notes when results are truncated. The grid chooses the row and column
@@ -27,9 +28,12 @@ rectangles. The overview is event-driven once its open/close animation settles
 (it does not force a refresh every frame). The overview background renders the
 monitor wallpaper/background layer surfaces (e.g. hyprpaper) instead of showing
 the workspace behind it; the configured `background` color is an optional
-translucent dim over that wallpaper. `background_blur` defaults to `2` live
-blur applications before the dim. Use `1` for a single application or `0` to
+translucent dim over that wallpaper. `background_blur` defaults to `1` live
+blur application before the dim. Use `2` for a stronger blur or `0` to
 disable it. Each uses Hyprland's configured blur provider and pass count.
+The tape caches workspace membership, then samples current window geometry
+and textures for visible tiles when Hyprland repaints. It does not poll
+inactive workspaces or force clients to produce frames.
 Border widths and corner radii are scaled by
 the monitor's scale factor. Window tiles use the scaled
 render hooks from `hyprwinview`. Higher-fidelity cached workspace thumbnails can
@@ -48,6 +52,10 @@ Session lock dismisses the overview immediately. Unlocking does not restore
 the overview or its search. The plugin does not log filter text.
 
 ## Install and update with hyprpm
+
+Building requires Hyprtoolkit 0.8 or newer alongside the matching Hyprland
+development headers. The filter uses Hyprland's embedded toolkit backend.
+If that backend is unavailable, the overview uses its plain text prompt.
 
 ```sh
 hyprpm add https://github.com/falkkyburz/hyproverview.git
@@ -91,9 +99,31 @@ hl.bind("SUPER + SHIFT + Return", function() hl.plugin.hyproverview.overview("br
 
 `hl.plugin.hyproverview.overview(...)` accepts the same action/option strings as
 the dispatcher (`toggle`, `open`, `close`, `select`, `bring`, `bring-replace`,
-`toggle-filter`, `other-workspaces`, `filter`, `default-action=bring`, etc.) or
-a table with `action`, `default_action`, `exclude_current_workspace`, and
-`filter_mode` fields.
+`toggle-filter`, `other-workspaces`, `only-current-workspace`, `filter`,
+`default-action=bring`, etc.) or an options table:
+
+```lua
+hl.bind("SUPER + F", function()
+    hl.plugin.hyproverview.overview({
+        action = "open",
+        initial_query = "firefox work",
+        only_current_workspace = true,
+    })
+end)
+```
+
+Search matches every space-separated token across window titles, app IDs,
+workspace names and numbered workspace IDs. For example, `firefox work`
+matches Firefox on a workspace named `work`. `initial_query` is a single-line
+UTF-8 string. A nonempty query starts in filter mode unless `filter_mode = false`
+is explicit. Reopening starts fresh.
+
+`only_current_workspace = true` limits the grid to the view's active workspace
+and follows workspace changes. In `per-monitor` mode this is local to each
+output. The tape still shows other workspaces for switching and drops.
+`current-workspace` keeps its original meaning: include the current workspace
+alongside the others. `other-workspaces` (`exclude_current_workspace = true`)
+conflicts with `only-current-workspace`. The table also accepts `default_action`.
 
 `hl.plugin.hyproverview.navigate(direction)` accepts `left`, `right`, `up`,
 `down`, `workspace_left`, `workspace_right`, `accept`, or `close`.
@@ -113,7 +143,7 @@ Every input mode works on its own and in combination:
 - `Return`/`space` acts on the active selection: it focuses/closes on the
   selected window, or switches to and closes on the selected workspace.
 - `Tab` / `Shift+Tab` switches focus between the grid and the workspace tape,
-  including while filtering. On the tape, Left/Right browses without switching
+  including while filtering. On the tape, Left/Right (Up/Down for a side tape) browses without switching
   workspaces; `Return` confirms. Tab back to resume the previous window selection.
 - Arrow keys / WASD move the window grid selection when the grid has focus.
 - Hold a navigation key or Backspace to repeat using the keyboard's Hyprland
@@ -126,18 +156,22 @@ Every input mode works on its own and in combination:
   current workspace; `Shift+b` replaces the initial window.
 - `/` enters/leaves filter mode. Type to filter, use `Backspace` to edit and
   `Ctrl+u` to clear. Arrow keys navigate the results; plain WASD types text.
+  In the embedded textbox, click to place the caret, use `Home`/`End` to move
+  it, or use `Shift+Left`/`Shift+Right` to select text. `Delete` removes the
+  next character. Each monitor keeps its own query until the overview closes.
 - `Esc` closes the overview in either mode. `q` closes in navigation mode;
   `Ctrl+g` closes in filter mode.
 
 ### Touchpad only
 
-- **Three-finger swipe up opens the overview** (configurable via
-  `gesture_open`, `gesture_open_fingers`, `gesture_open_distance`). The plugin
-  consumes that swipe so it does not also trigger Hyprland's workspace swipe.
+- Swipes go to Hyprland by default. Set `gesture_open = 1` to open the
+  overview with a three-finger swipe up. This reserves **all directions**
+  for `gesture_open_fingers` fingers, including horizontal workspace swipes.
+  `gesture_open_distance` sets the upward threshold.
 - Two-finger scrolling or the mouse wheel anywhere in the overview pans the
-  tape left and right without switching workspaces. Keyboard or swipe selection
+  tape without switching workspaces. Keyboard or swipe selection
   recenters it.
-- Two/three-finger horizontal swipe in the overview moves the workspace tape
+- With `gesture_open = 1`, a two/three-finger swipe along the tape moves the workspace tape
   selection and switches workspace. Swiping to another workspace makes that
   workspace the active selection.
 - Tap a window tile to focus it; tap a workspace tile to switch workspace;
@@ -145,11 +179,22 @@ Every input mode works on its own and in combination:
   tap the `+` placeholder to create a workspace.
 - Right click or two-finger tap can close via normal pointer click handling.
 
+To keep horizontal workspace swipes, leave `gesture_open = 0` and let
+Hyprland match just the upward gesture in `hyprland.lua`:
+
+```lua
+hl.gesture({
+  fingers = 3,
+  direction = "up",
+  action = function() hl.plugin.hyproverview.overview("open") end,
+})
+```
+
 ### Touchscreen only
 
 - Tap a window tile to focus it; tap a workspace tile to switch workspace.
 - Touch-and-drag a window tile onto a workspace tile to move the window there.
-- Drag horizontally on the workspace tape to pan it.
+- Drag along the workspace tape to pan it.
 - Tap the `+` placeholder to create and switch to a new numbered workspace.
 - Tap empty space to close; touch cancellation cleanly cancels a pending drag.
 
@@ -169,16 +214,29 @@ with `hyprctl getoption plugin:hyproverview:window_order`.
 
 ### Scope, ordering and opening selection
 
-`monitor_scope = "all"` includes every monitor. `"current"` (default) restricts
-both the window grid and the workspace tape to the monitor where the overview
-opened. The `other-workspaces` option still excludes that monitor's current
-workspace from the grid.
+| `monitor_scope` | Where the overview opens | Windows and workspaces shown |
+| --- | --- | --- |
+| `"current"` (default) | Focused monitor | Local only |
+| `"per-monitor"` | Every active, non-mirrored monitor | Each monitor has its own local grid and tape |
+| `"all"` | Focused monitor | Combined grid and tape, with output names such as `DP-1 · 2` |
+
+In `"per-monitor"` mode, move the pointer to choose which monitor receives
+keyboard input. Each view keeps its own search and selection. Drag to a
+workspace or `+` on the same monitor; releasing on another monitor cancels
+the drag. Accepting a selection or closing dismisses all views together.
+`other-workspaces` excludes each view's current workspace from its grid.
+
+Set `tape_position` to `"top"` (default), `"bottom"`, `"left"` or `"right"`.
+`"up"` and `"down"` are aliases for top and bottom. `tape_height` sets the
+thickness in logical pixels (width for side tapes). Each monitor sizes its
+grid independently, reserving at least half for windows. Thumbnails keep
+their source aspect ratio, including portrait displays. On narrow tiles the
+output name appears below the workspace label.
 
 Set `move_to_overview_monitor = 1` to move the accepted workspace — or the
 workspace containing the accepted window — to the monitor where the overview
 opened before switching to or focusing it. This also applies to special
-workspaces. Default `0` leaves the workspace on its original monitor; the
-overview itself still renders only on the monitor where it opened.
+workspaces. Default `0` leaves the workspace on its original monitor.
 
 | `window_order` | Tile order | `initial_selection = "auto"` |
 | --- | --- | --- |
@@ -242,7 +300,7 @@ Hyprland's keyboard settings.
 
 - `gap_size`, `margin`, `background`, `background_blur`, `max_windows`
 - `border_col`, `hover_border_col`, `border_size`
-- `tape_gap`, `tape_margin`, `tape_height`, `tape_background`, `tape_border_col`,
+- `tape_position`, `tape_gap`, `tape_margin`, `tape_height`, `tape_background`, `tape_border_col`,
   `tape_active_border_col`, `tape_active_background`, `tape_drop_border_col`,
   `tape_drop_background`, `tape_placeholder_col`, `tape_text_color`,
   `tape_text_size`
@@ -269,7 +327,8 @@ hl.config({
         hyproverview = {
             window_order = "mru",
             initial_selection = "auto",
-            monitor_scope = "current",
+            monitor_scope = "per-monitor",
+            tape_position = "left",
             navigation_wrap = 1,
             animation = "workspace_zoom",
             gap_size = 20,

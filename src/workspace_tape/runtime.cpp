@@ -140,7 +140,7 @@ namespace Hypro::WorkspaceTapeRuntime {
         return result;
     }
 
-    SWorkspaceTapeItem workspaceTapeItem(const PHLWORKSPACE& workspace, const PHLMONITOR& monitor) {
+    SWorkspaceTapeItem workspaceTapeItem(const PHLWORKSPACE& workspace) {
         SWorkspaceTapeItem item;
         if (!workspace)
             return item;
@@ -149,10 +149,11 @@ namespace Hypro::WorkspaceTapeRuntime {
         item.label   = workspace->displayName().empty() ? item.key : workspace->displayName();
         item.special = isSpecial(workspace);
 
-        const PHLMONITOR TARGET_MONITOR = monitor ? monitor : activeMonitor();
-        if (TARGET_MONITOR) {
-            item.active = workspace == TARGET_MONITOR->m_activeWorkspace ||
-                workspace == TARGET_MONITOR->m_activeSpecialWorkspace;
+        if (const auto source = workspace->m_monitor.lock()) {
+            item.active = workspace == source->m_activeWorkspace ||
+                workspace == source->m_activeSpecialWorkspace;
+            if (source->m_size.y > 0)
+                item.sourceAspect = source->m_size.x / source->m_size.y;
         }
 
         return item;
@@ -165,7 +166,7 @@ namespace Hypro::WorkspaceTapeRuntime {
 
         std::vector<SWorkspaceTapeItem> items;
         for (const auto& workspace : collectWorkspaces(monitor, options))
-            items.push_back(workspaceTapeItem(workspace, monitor));
+            items.push_back(workspaceTapeItem(workspace));
 
         if (options.includePlaceholder) {
             SWorkspaceTapeItem placeholder;

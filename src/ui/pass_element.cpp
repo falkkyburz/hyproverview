@@ -4,18 +4,19 @@
 #include <hyprland/src/output/Monitor.hpp>
 
 std::vector<UP<IPassElement>> CHyproPassElement::draw(Render::CRenderContext& ctx) {
-    if (overviewActive()) {
+    if (const auto view = m_view.lock(); view && overviewActive()) {
         if (m_foreground)
-            g_pOverview->drawForeground(ctx);
+            view->drawForeground(ctx);
         else
-            g_pOverview->drawBackground(ctx);
+            view->drawBackground(ctx);
     }
 
     return {};
 }
 
 bool CHyproPassElement::needsLiveBlur(Render::CRenderContext&) {
-    return !m_foreground && overviewActive() && g_pOverview->backgroundBlurEnabled();
+    const auto view = m_view.lock();
+    return !m_foreground && view && overviewActive() && view->backgroundBlurEnabled();
 }
 
 bool CHyproPassElement::needsPrecomputeBlur(Render::CRenderContext&) {
@@ -23,18 +24,20 @@ bool CHyproPassElement::needsPrecomputeBlur(Render::CRenderContext&) {
 }
 
 std::optional<CBox> CHyproPassElement::boundingBox(Render::CRenderContext&) {
-    if (!overviewActive() || !g_pOverview->pMonitor)
+    const auto view = m_view.lock();
+    if (!overviewActive() || !view || !view->pMonitor)
         return std::nullopt;
 
-    return CBox{{0, 0}, g_pOverview->pMonitor->m_size};
+    return CBox{{0, 0}, view->pMonitor->m_size};
 }
 
 CRegion CHyproPassElement::opaqueRegion(Render::CRenderContext&) {
-    if (m_foreground || !overviewActive() || !g_pOverview->pMonitor)
+    const auto view = m_view.lock();
+    if (m_foreground || !overviewActive() || !view || !view->pMonitor)
         return {};
 
-    if (!g_pOverview->occludesScene())
+    if (!view->occludesScene())
         return {};
 
-    return CBox{{0, 0}, g_pOverview->pMonitor->m_size};
+    return CBox{{0, 0}, view->pMonitor->m_size};
 }

@@ -1,5 +1,7 @@
 #include "overview.hpp"
 #include "pass_element.hpp"
+#include "workspace_tape/runtime.hpp"
+#include "window_grid/runtime.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -12,8 +14,6 @@
 #include <unordered_map>
 #include <utility>
 
-#define private   public
-#define protected public
 #include <hyprland/src/Compositor.hpp>
 #include <hyprland/src/animation/WorkspaceAnimationController.hpp>
 #include <hyprland/src/config/ConfigManager.hpp>
@@ -47,15 +47,12 @@
 #include <hyprland/src/workspace/HLWorkspace.hpp>
 #include <hyprland/protocols/wlr-layer-shell-unstable-v1.hpp>
 #include <hyprland/src/seat/SeatManager.hpp>
-#undef private
-#undef protected
 
 #include <hyprland/src/helpers/Color.hpp>
 #include <linux/input-event-codes.h>
 
 #include "config_helpers.hpp"
 #include "core/window_grid.hpp"
-#include "globals.hpp"
 #include "render/labels.hpp"
 #include "session.hpp"
 #include "render/render.hpp"
@@ -64,6 +61,9 @@
 using namespace HyproConfig;
 using Hypro::configStringOr;
 using Hypro::trimmedLower;
+using Hypro::WindowGridRuntime::searchableWindowText;
+using Hypro::WindowGridRuntime::windowClass;
+using Hypro::WindowGridRuntime::windowTitle;
 
 namespace {
     constexpr const char* NEW_WORKSPACE_KEY     = "__hyproverview_new_workspace__";
@@ -71,22 +71,6 @@ namespace {
 
     int                   displayedWindowLimit() {
         return std::clamp(static_cast<int>(*PMAXWINDOWS()), 1, MAX_DISPLAYED_WINDOWS);
-    }
-
-    std::string windowTitle(const PHLWINDOW& window) {
-        if (!window)
-            return "";
-        if (!window->metadata().title().empty())
-            return window->metadata().title();
-        return window->metadata().initialTitle();
-    }
-
-    std::string windowClass(const PHLWINDOW& window) {
-        if (!window)
-            return "";
-        if (!window->metadata().appID().empty())
-            return window->metadata().appID();
-        return window->metadata().initialAppID();
     }
 
     Vector2D stableWindowSize(const PHLWINDOW& window) {
@@ -102,16 +86,8 @@ namespace {
         if (!window || !window->mapped() || window->isHidden() || !window->m_workspace)
             return false;
         const auto SIZE = window->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
-        return SIZE.x > 1 && SIZE.y > 1 && window->m_realSize->value().x > 1 &&
-            window->m_realSize->value().y > 1;
-    }
-
-    std::string searchableWindowText(const PHLWINDOW& window) {
-        if (!window)
-            return "";
-        return Hypro::lowercase(windowTitle(window) + " " + windowClass(window) + " " +
-                                window->metadata().initialTitle() + " " +
-                                window->metadata().initialAppID());
+        const auto animated = window->sizeAnimation()->value();
+        return SIZE.x > 1 && SIZE.y > 1 && animated.x > 1 && animated.y > 1;
     }
 
     CHyprColor multiplyAlpha(const CHyprColor& color, double alpha) {
@@ -139,14 +115,6 @@ namespace {
         return t * t * t;
     }
 
-    std::string workspaceLabel(const PHLWORKSPACE& workspace) {
-        if (!workspace)
-            return "";
-        if (!workspace->displayName().empty())
-            return workspace->displayName();
-        return workspace->addressableName();
-    }
-
     bool workspaceIsSpecial(const PHLWORKSPACE& workspace) {
         return workspace && workspace->type() == Workspace::eWorkspaceType::SPECIAL;
     }
@@ -166,16 +134,21 @@ namespace {
 
 CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
                                      Hypro::SWindowOverviewOptions options_) :
-    pMonitor(monitor), options(options_) {
+    pMonitor(monitor), options(std::move(options_)) {
+    filterQuery.swap(options.initialQuery);
     animationStartedAt      = Time::steadyNow();
     filterMode              = options.startInFilterMode;
+    monitorScope            = Hypro::CMonitorScope(configStringOr(PMONITORSCOPE(), "current"));
     initialFocusedWindow    = Desktop::focusState()->window();
+    if (monitorScope.perMonitor() && monitor != Desktop::focusState()->monitor())
+        initialFocusedWindow = monitor->m_activeWorkspace ?
+            monitor->m_activeWorkspace->getLastFocusedWindow() :
+            nullptr;
     initialFocusedWorkspace = initialFocusedWindow && initialFocusedWindow->m_workspace ?
         initialFocusedWindow->m_workspace :
         (pMonitor ? pMonitor->m_activeWorkspace : nullptr);
 
     windowOrder        = trimmedLower(configStringOr(PWINDOWORDER(), "natural"));
-    monitorScope = Hypro::CMonitorScope(configStringOr(PMONITORSCOPE(), "current"));
     navigationWrap     = *PNAVIGATIONWRAP() != 0;
     animationStyle     = trimmedLower(configStringOr(PANIMATION(), "fade_scale"));
     auto initial       = trimmedLower(configStringOr(PINITIALSELECTION(), "auto"));
@@ -191,9 +164,9 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
         }
     }
 
+    collectWorkspaces();
     collectWindows();
     rebuildVisiblePreviews();
-    collectWorkspaces();
 
     pointerPosLocal   = Input::mgr()->getMouseCoordsInternal() - pMonitor->m_position;
     lastMousePosLocal = pointerPosLocal;
@@ -210,7 +183,7 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
             if (previews[i].window == initialFocusedWindow)
                 selectedIndex = static_cast<int>(i);
         }
-    } else if (initial != "first") {
+    } else if (initial != "first" && filterQuery.empty()) {
         if (const auto index = hoveredWorkspaceIndex(); index >= 0) {
             activeSelection        = EActiveSelection::WORKSPACE;
             selectedWorkspaceIndex = index;
@@ -220,54 +193,12 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
     if (selectedIndex < 0 && !previews.empty())
         selectedIndex = 0;
 
-    auto onCursorMove = [this](Vector2D) {
-        if (!pMonitor)
-            return;
-        pointerMove(Input::mgr()->getMouseCoordsInternal());
-    };
+    installChangeHooks();
+    overlaySuspended = hasOverlaySurface();
+    damage();
+}
 
-    mouseMoveHook = Event::bus()->m_events.input.mouse.move.listen(
-        [this, onCursorMove](Vector2D pos, Event::SCallbackInfo& info) {
-            if (!g_pOverview || g_pOverview->isSuspended())
-                return;
-            info.cancelled = true;
-            onCursorMove(pos);
-        });
-    auto touchGlobal = [this](const Vector2D& normalized) -> Vector2D {
-        const auto MONITOR = pMonitor.lock();
-        if (!MONITOR)
-            return {};
-        return MONITOR->m_position + normalized * MONITOR->m_size;
-    };
-    touchMoveHook = Event::bus()->m_events.input.touch.motion.listen(
-        [this, touchGlobal](const ITouch::SMotionEvent& event, Event::SCallbackInfo& info) {
-            if (!g_pOverview || g_pOverview->isSuspended())
-                return;
-            info.cancelled = true;
-            touchMove(touchGlobal(event.pos), event.touchID);
-        });
-    touchDownHook = Event::bus()->m_events.input.touch.down.listen(
-        [this, touchGlobal](const ITouch::SDownEvent& event, Event::SCallbackInfo& info) {
-            if (!g_pOverview || g_pOverview->isSuspended())
-                return;
-            info.cancelled = true;
-            touchDown(touchGlobal(event.pos), event.touchID);
-        });
-    touchUpHook = Event::bus()->m_events.input.touch.up.listen(
-        [this](const ITouch::SUpEvent&, Event::SCallbackInfo& info) {
-            if (!g_pOverview || g_pOverview->isSuspended() || !g_pOverview->touchActive)
-                return;
-            info.cancelled = true;
-            g_pOverview->touchUp();
-        });
-    touchCancelHook = Event::bus()->m_events.input.touch.cancel.listen(
-        [this](const ITouch::SCancelEvent&, Event::SCallbackInfo& info) {
-            if (!g_pOverview || g_pOverview->isSuspended() || !g_pOverview->touchActive)
-                return;
-            info.cancelled = true;
-            g_pOverview->touchCancel();
-        });
-
+void CCombinedOverview::installChangeHooks() {
     auto refreshWindows = [this] {
         windowsDirty = true;
         damage();
@@ -331,18 +262,10 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
         workspacesDirty = true;
         damage();
     }));
-
-    overlaySuspended = hasOverlaySurface();
-    if (!overlaySuspended) {
-        Pointer::Cursor::overrideController()->setOverride(
-            "left_ptr", Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
-        cursorOverrideSet = true;
-    }
-
-    damage();
 }
 
 CCombinedOverview::~CCombinedOverview() {
+    resetFilterBox();
     Hypro::discardQuery(filterQuery);
     if (cursorOverrideSet)
         Pointer::Cursor::overrideController()->unsetOverride(
@@ -360,18 +283,31 @@ CCombinedOverview::~CCombinedOverview() {
     tapeFrames.clear();
 }
 
+bool CCombinedOverview::inGridScope(const PHLWINDOW& window) const {
+    const auto monitor = pMonitor.lock();
+    return previewableWindow(window) &&
+        monitorScope.includes(monitor, window->m_workspace->m_monitor.lock()) &&
+        options.acceptsWorkspace(window->m_workspace == monitor->m_activeWorkspace);
+}
+
 void CCombinedOverview::collectWindows() {
     allWindows.clear();
 
-    const auto CURRENT_WORKSPACE = pMonitor ? pMonitor->m_activeWorkspace : nullptr;
-    const auto monitor           = pMonitor.lock();
+    // Cache membership, never textures. Tape previews are independent of grid filters.
+    std::unordered_map<const Workspace::CHLWorkspace*, SWorkspaceEntry*> byWorkspace;
+    for (auto& entry : workspaces) {
+        entry.windows.clear();
+        if (entry.workspace)
+            byWorkspace.emplace(entry.workspace.get(), &entry);
+    }
+
     for (const auto& window : Desktop::windowState()->windows()) {
-        if (!previewableWindow(window))
-            continue;
-        if (!monitorScope.includes(monitor, window->m_workspace->m_monitor.lock()))
-            continue;
-        if (!options.includeCurrentWorkspace && CURRENT_WORKSPACE &&
-            window->m_workspace == CURRENT_WORKSPACE)
+        if (window && window->m_workspace) {
+            if (const auto it = byWorkspace.find(window->m_workspace.get());
+                it != byWorkspace.end())
+                it->second->windows.push_back(window);
+        }
+        if (!inGridScope(window))
             continue;
         allWindows.push_back({.window = window, .searchableText = searchableWindowText(window)});
     }
@@ -444,8 +380,6 @@ void CCombinedOverview::rebuildVisiblePreviews() {
     }
     if (selectedIndex < 0 && !previews.empty())
         selectedIndex = 0;
-
-    damage();
 }
 
 void CCombinedOverview::collectWorkspaces() {
@@ -474,19 +408,8 @@ void CCombinedOverview::collectWorkspaces() {
     workspaces.clear();
     workspaces.reserve(list.size() + 1);
     for (const auto& workspace : list) {
-        const auto source = workspace->m_monitor.lock();
-        workspaces.push_back({
-            .workspace = workspace,
-            .item =
-                {
-                    .key     = workspace->addressableName(),
-                    .label   = workspaceLabel(workspace),
-                    .active  = workspace == MONITOR->m_activeWorkspace,
-                    .special = workspaceIsSpecial(workspace),
-                    .sourceAspect =
-                        source && source->m_size.y > 0 ? source->m_size.x / source->m_size.y : 0,
-                },
-        });
+        auto item = Hypro::WorkspaceTapeRuntime::workspaceTapeItem(workspace);
+        workspaces.push_back({.workspace = workspace, .item = std::move(item)});
     }
 
     if (*PSHOWNEWWORKSPACE() != 0) {
@@ -520,7 +443,7 @@ void CCombinedOverview::collectWorkspaces() {
     }
     if (selectedWorkspaceIndex < 0) {
         for (size_t i = 0; i < workspaces.size(); ++i) {
-            if (workspaces[i].item.active) {
+            if (workspaces[i].workspace && workspaces[i].workspace == MONITOR->m_activeWorkspace) {
                 selectedWorkspaceIndex = static_cast<int>(i);
                 break;
             }
@@ -530,11 +453,14 @@ void CCombinedOverview::collectWorkspaces() {
         selectedWorkspaceIndex = 0;
 
     workspacesDirty = false;
+    windowsDirty    = true;
     updateTapeLayout();
     if (selectedWorkspaceIndex >= 0) {
+        const double oldScroll = tapeScroll;
         Hypro::ensureWorkspaceTapeSelectionVisible(selectedWorkspaceIndex, (int)workspaces.size(),
                                                    tapeLayout, tapeScroll);
-        updateTapeLayout();
+        if (tapeScroll != oldScroll)
+            updateTapeLayout();
     }
 }
 
@@ -553,11 +479,9 @@ void CCombinedOverview::updateTapeLayout() {
     tapeOptions.gap     = std::max<double>(0.0, static_cast<double>(*PTAPEGAP()));
     tapeOptions.height  = std::max<double>(1.0, static_cast<double>(*PTAPEHEIGHT()));
 
-    const double TOP    = std::max<double>(8.0, static_cast<double>(*PTAPEMARGIN()));
-    const double ASPECT = MONITOR->m_size.x / std::max(1.0, MONITOR->m_size.y);
-
-    tapeLayout =
-        Hypro::layoutWorkspaceTape(items, MONITOR->m_size.x, TOP, ASPECT, tapeOptions, tapeScroll);
+    const auto edge = Hypro::tapeEdge(configStringOr(PTAPEPOSITION(), "top"));
+    tapeLayout = Hypro::layoutMonitorTape(std::move(items), {MONITOR->m_size.x, MONITOR->m_size.y},
+                                          edge, tapeOptions, tapeScroll);
     tapeScroll = tapeLayout.scrollOffset;
 }
 
@@ -568,27 +492,22 @@ void CCombinedOverview::updateGridLayout() {
         return;
     }
 
-    const double TAPE_BOTTOM = std::max<double>(8.0, static_cast<double>(*PTAPEMARGIN())) +
-        std::max<double>(1.0, static_cast<double>(*PTAPEHEIGHT()));
-    const double GRID_TOP  = TAPE_BOTTOM + std::max<double>(8.0, static_cast<double>(*PTAPEGAP()));
-    const Hypro::SBox AREA = {
-        0.0,
-        GRID_TOP,
-        MONITOR->m_size.x,
-        std::max(1.0, MONITOR->m_size.y - GRID_TOP),
-    };
-
-    std::vector<Hypro::SSize> sizes;
-    sizes.reserve(previews.size());
-    for (const auto& preview : previews) {
-        const auto SIZE = stableWindowSize(preview.window);
-        sizes.push_back({.w = SIZE.x, .h = SIZE.y});
+    gridSizes.resize(previews.size());
+    for (size_t i = 0; i < previews.size(); ++i) {
+        const auto SIZE = stableWindowSize(previews[i].window);
+        gridSizes[i]    = {.w = SIZE.x, .h = SIZE.y};
     }
 
     Hypro::SWindowGridOptions gridOptions;
     gridOptions.margin = std::max<double>(0.0, static_cast<double>(*PMARGIN()));
     gridOptions.gap    = std::max<double>(0.0, static_cast<double>(*PGAP()));
-    gridLayout         = Hypro::layoutWindowGrid(sizes, AREA, gridOptions);
+    auto area = tapeLayout.gridArea;
+    if (filterMode) {
+        const auto reserved = std::min(area.h / 3, FILTER_HEIGHT + 2 * FILTER_MARGIN);
+        area.y += reserved;
+        area.h -= reserved;
+    }
+    gridLayout = Hypro::layoutWindowGrid(gridSizes, area, gridOptions);
 }
 
 int CCombinedOverview::hoveredWindowIndex() const {
@@ -649,6 +568,8 @@ void CCombinedOverview::pointerPress(const Vector2D& globalPos, uint32_t button)
     }
     if (button != BTN_LEFT)
         return;
+    if (filterPointer(LOCAL, true))
+        return;
 
     if (const auto TAPE_INDEX = hoveredWorkspaceIndex(); TAPE_INDEX >= 0) {
         selectWorkspace(TAPE_INDEX, true);
@@ -678,8 +599,21 @@ void CCombinedOverview::pointerRelease(const Vector2D& globalPos, uint32_t butto
     pointerPosLocal   = LOCAL;
     lastMousePosLocal = LOCAL;
 
+    if (filterGrab) {
+        filterPointer(LOCAL, false);
+        return;
+    }
     if (!drag.active())
         return;
+
+    if (!pMonitor->logicalBox().containsPoint(globalPos)) {
+        drag.cancel();
+        dragWindow.reset();
+        dropWorkspace = -1;
+        damage();
+        Overview::controller().routePointer(globalPos);
+        return;
+    }
 
     if (drag.dragging()) {
         std::vector<Hypro::SWorkspaceTapeItem> items;
@@ -714,23 +648,25 @@ void CCombinedOverview::pointerMove(const Vector2D& globalPos) {
     pointerPosLocal   = LOCAL;
     lastMousePosLocal = LOCAL;
 
+    if (!drag.active() && filterPointer(LOCAL))
+        return;
     if (drag.active()) {
         const bool MOVED = drag.update({LOCAL.x, LOCAL.y});
+        if (!pMonitor->logicalBox().containsPoint(globalPos)) {
+            dropWorkspace = -1;
+            damage();
+            return;
+        }
         if (MOVED || drag.dragging()) {
-            std::vector<Hypro::SWorkspaceTapeItem> items;
-            items.reserve(workspaces.size());
-            for (const auto& entry : workspaces)
-                items.push_back(entry.item);
-
-            const auto TARGET = drag.targetAt({LOCAL.x, LOCAL.y}, tapeLayout, items);
-            dropWorkspace =
-                TARGET.kind == Hypro::EDropTargetKind::NONE ? -1 : TARGET.workspaceIndex;
+            dropWorkspace = hoveredWorkspaceIndex();
             damage();
             return;
         }
     }
 
     if (const auto TAPE_INDEX = hoveredWorkspaceIndex(); TAPE_INDEX >= 0) {
+        if (activeSelection == EActiveSelection::WORKSPACE && selectedWorkspaceIndex == TAPE_INDEX)
+            return;
         activeSelection        = EActiveSelection::WORKSPACE;
         selectedWorkspaceIndex = TAPE_INDEX;
         damage();
@@ -738,10 +674,12 @@ void CCombinedOverview::pointerMove(const Vector2D& globalPos) {
     }
 
     if (const auto INDEX = hoveredWindowIndex(); INDEX >= 0 && INDEX < (int)previews.size()) {
+        if (activeSelection == EActiveSelection::WINDOW && selectedIndex == INDEX)
+            return;
         activeSelection = EActiveSelection::WINDOW;
         selectedIndex   = INDEX;
+        damage();
     }
-    damage();
 }
 
 bool CCombinedOverview::handleAxis(double delta) {
@@ -776,6 +714,8 @@ void CCombinedOverview::touchDown(const Vector2D& globalPos, int32_t touchID) {
     pointerPosLocal    = LOCAL;
     lastMousePosLocal  = LOCAL;
 
+    if (filterPointer(LOCAL, true))
+        return;
     if (const auto TAPE_INDEX = hoveredWorkspaceIndex(); TAPE_INDEX >= 0) {
         touchOnTape            = true;
         activeSelection        = EActiveSelection::WORKSPACE;
@@ -807,12 +747,17 @@ void CCombinedOverview::touchMove(const Vector2D& globalPos, int32_t touchID) {
     pointerPosLocal   = LOCAL;
     lastMousePosLocal = LOCAL;
 
+    if (filterGrab) {
+        filterPointer(LOCAL);
+        return;
+    }
     if (touchOnTape) {
-        const double DX = LOCAL.x - touchStartLocal.x;
+        const double delta =
+            tapeLayout.vertical ? LOCAL.y - touchStartLocal.y : LOCAL.x - touchStartLocal.x;
         if (touchScrollingTape ||
-            std::abs(DX) > std::max<double>(4.0, static_cast<double>(*PDRAGTHRESHOLD()))) {
+            std::abs(delta) > std::max<double>(4.0, static_cast<double>(*PDRAGTHRESHOLD()))) {
             touchScrollingTape = true;
-            tapeScroll         = Hypro::clampWorkspaceTapeScroll(touchStartScroll - DX, tapeLayout);
+            tapeScroll = Hypro::clampWorkspaceTapeScroll(touchStartScroll - delta, tapeLayout);
             updateTapeLayout();
             damage();
         }
@@ -822,13 +767,7 @@ void CCombinedOverview::touchMove(const Vector2D& globalPos, int32_t touchID) {
     if (drag.active()) {
         const bool MOVED = drag.update({LOCAL.x, LOCAL.y});
         if (MOVED || drag.dragging()) {
-            std::vector<Hypro::SWorkspaceTapeItem> items;
-            items.reserve(workspaces.size());
-            for (const auto& entry : workspaces)
-                items.push_back(entry.item);
-            const auto TARGET = drag.targetAt({LOCAL.x, LOCAL.y}, tapeLayout, items);
-            dropWorkspace =
-                TARGET.kind == Hypro::EDropTargetKind::NONE ? -1 : TARGET.workspaceIndex;
+            dropWorkspace = hoveredWorkspaceIndex();
             damage();
         }
         return;
@@ -856,6 +795,10 @@ void CCombinedOverview::touchUp() {
     touchScrollingTape = false;
     activeTouchID      = -1;
 
+    if (filterGrab) {
+        filterPointer(LOCAL, false);
+        return;
+    }
     if (WAS_ON_TAPE) {
         if (!WAS_SCROLLING_TAPE) {
             const Hypro::SPoint POINT{LOCAL.x, LOCAL.y};
@@ -904,6 +847,8 @@ void CCombinedOverview::touchUp() {
 }
 
 void CCombinedOverview::touchCancel() {
+    if (touchActive && filterGrab)
+        filterPointer(pointerPosLocal, false);
     if (drag.active()) {
         drag.cancel();
         dragWindow.reset();
@@ -938,9 +883,11 @@ bool CCombinedOverview::swipeEnd(bool cancelled) {
     if (!swipeActive)
         return false;
     swipeActive = false;
-    if (!cancelled && swipeFingers >= 2 && std::abs(swipeAccum.x) > std::abs(swipeAccum.y) &&
-        std::abs(swipeAccum.x) >= 80.0)
-        moveWorkspaceSelection(swipeAccum.x < 0 ? 1 : -1);
+    const double along  = tapeLayout.vertical ? swipeAccum.y : swipeAccum.x;
+    const double across = tapeLayout.vertical ? swipeAccum.x : swipeAccum.y;
+    if (!cancelled && swipeFingers >= 2 && std::abs(along) > std::abs(across) &&
+        std::abs(along) >= 80.0)
+        moveWorkspaceSelection(along < 0 ? 1 : -1);
     return true;
 }
 
@@ -987,6 +934,8 @@ void CCombinedOverview::selectWorkspace(int index, bool switchWorkspace) {
             workspace = createWorkspaceAfterLastNumbered();
         if (workspace) {
             auto TARGET_MONITOR = workspace->m_monitor.lock();
+            if (!monitorScope.includes(pMonitor.lock(), TARGET_MONITOR))
+                return;
             if (*PMOVETOOVERVIEWMONITOR() != 0) {
                 if (const auto OVERVIEW_MONITOR = pMonitor.lock()) {
                     moveWorkspaceToOverviewMonitor(workspace);
@@ -1037,7 +986,7 @@ PHLWORKSPACE CCombinedOverview::createWorkspaceAfterLastNumbered() {
 }
 
 void CCombinedOverview::applyDropTarget(const Hypro::SDropTarget& target) {
-    if (!dragWindow || !dragWindow->m_workspace)
+    if (!inGridScope(dragWindow))
         return;
 
     if (target.kind == Hypro::EDropTargetKind::NONE)
@@ -1051,7 +1000,7 @@ void CCombinedOverview::applyDropTarget(const Hypro::SDropTarget& target) {
         workspace = createWorkspaceAfterLastNumbered();
     }
 
-    if (!workspace)
+    if (!workspace || !monitorScope.includes(pMonitor.lock(), workspace->m_monitor.lock()))
         return;
 
     Desktop::globalWindowController()->moveWindowToWorkspace(dragWindow, workspace);
@@ -1072,11 +1021,18 @@ void CCombinedOverview::applyDropTarget(const Hypro::SDropTarget& target) {
 
 void CCombinedOverview::toggleFilterMode() {
     stopKeyRepeat();
+    resetFilterBox();
     filterMode = !filterMode;
+    updateGridLayout();
     damage();
 }
 
 bool CCombinedOverview::deleteFilterCharacter() {
+    if (filterBox) {
+        const auto oldSize = filterQuery.size();
+        if (editFilter(deleteKeysym, "", static_cast<uint32_t>(Input::mgr()->getModsFromAllKBs())))
+            return filterQuery.size() != oldSize;
+    }
     auto query = filterQuery;
     if (!Hypro::eraseLastCodepoint(query))
         return false;
@@ -1128,6 +1084,7 @@ void CCombinedOverview::setFilterQuery(std::string query) {
     Hypro::discardQuery(filterQuery);
     filterQuery.swap(query);
     rebuildVisiblePreviews();
+    damage();
 }
 
 void CCombinedOverview::activateSelection(bool bring, bool replaceInitial) {
@@ -1233,6 +1190,19 @@ void CCombinedOverview::close(bool focusSelection, bool bringSelection,
     if (closing)
         return;
 
+    Overview::controller().beginClose();
+
+    if (focusSelection && activeSelection == EActiveSelection::WORKSPACE) {
+        if (selectedWorkspaceIndex >= 0 && selectedWorkspaceIndex < (int)workspaces.size())
+            selectWorkspace(selectedWorkspaceIndex, true);
+    } else if (focusSelection && selectedIndex >= 0 && selectedIndex < (int)previews.size()) {
+        const auto window = previews[selectedIndex].window;
+        if (inGridScope(window))
+            focusWindow(window, bringSelection, replaceInitialSelection);
+    }
+}
+
+void CCombinedOverview::beginClose() {
     stopKeyRepeat();
     if (cursorOverrideSet) {
         Pointer::Cursor::overrideController()->unsetOverride(
@@ -1240,6 +1210,7 @@ void CCombinedOverview::close(bool focusSelection, bool bringSelection,
         cursorOverrideSet = false;
     }
 
+    resetFilterBox();
     Hypro::discardQuery(filterQuery);
     filterMode = false;
     labels.clear();
@@ -1249,26 +1220,7 @@ void CCombinedOverview::close(bool focusSelection, bool bringSelection,
     dragWindow.reset();
     dropWorkspace = -1;
 
-    if (focusSelection && activeSelection == EActiveSelection::WORKSPACE) {
-        if (selectedWorkspaceIndex >= 0 && selectedWorkspaceIndex < (int)workspaces.size())
-            selectWorkspace(selectedWorkspaceIndex, true);
-    } else if (focusSelection) {
-        PHLWINDOW selectedWindow;
-        if (selectedIndex >= 0 && selectedIndex < (int)previews.size())
-            selectedWindow = previews[selectedIndex].window;
-        if (selectedWindow)
-            focusWindow(selectedWindow, bringSelection, replaceInitialSelection);
-    }
-
     damage();
-}
-
-void CCombinedOverview::finishClose() {
-    const auto MONITOR = pMonitor.lock();
-    setOverviewMonitor(nullptr);
-    g_pOverview.reset();
-    if (MONITOR && Render::renderer())
-        Render::renderer()->damageMonitor(MONITOR);
 }
 
 void CCombinedOverview::damage() {
@@ -1353,12 +1305,13 @@ void CCombinedOverview::refreshOverlaySuspension() {
     if (INPUT_CHANGED) {
         if (SUSPENDED) {
             stopKeyRepeat();
+            resetFilterBox();
             if (cursorOverrideSet) {
                 Pointer::Cursor::overrideController()->unsetOverride(
                     Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
                 cursorOverrideSet = false;
             }
-        } else if (!closing && pMonitor) {
+        } else if (this == Overview::controller().active().get() && !closing && pMonitor) {
             Pointer::Cursor::overrideController()->setOverride(
                 "left_ptr", Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
             cursorOverrideSet = true;
@@ -1369,7 +1322,7 @@ void CCombinedOverview::refreshOverlaySuspension() {
 
 void CCombinedOverview::render(Render::CRenderContext& ctx) {
     if (closing && animationComplete()) {
-        finishClose();
+        Overview::controller().reset();
         return;
     }
 
@@ -1392,9 +1345,16 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
         if (windowsDirty) {
             collectWindows();
             rebuildVisiblePreviews();
+        } else {
+            // Layout animations and resizes can change goals without changing membership.
+            for (size_t i = 0; i < previews.size(); ++i) {
+                const auto size = stableWindowSize(previews[i].window);
+                if (size.x != gridSizes[i].w || size.y != gridSizes[i].h) {
+                    updateGridLayout();
+                    break;
+                }
+            }
         }
-        updateTapeLayout();
-        updateGridLayout();
     }
 
     const double SCALE      = MONITOR->m_scale;
@@ -1411,19 +1371,17 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
                 continue;
             auto viewport = tapeLayout.tiles[i];
             viewport.x    = std::clamp(viewport.x, -viewport.w, MONITOR->m_size.x);
+            viewport.y    = std::clamp(viewport.y, -viewport.h, MONITOR->m_size.y);
             zoomViewports.emplace(workspaces[i].workspace.get(), viewport);
         }
     }
 
     frameTiles.clear();
     frameTiles.reserve(previews.size());
+    const bool inputActive = this == Overview::controller().active().get();
     // A workspace can move between collecting previews and drawing a frame.
-    const auto inScope = [&](const PHLWINDOW& window) {
-        return previewableWindow(window) &&
-            monitorScope.includes(MONITOR, window->m_workspace->m_monitor.lock());
-    };
     for (size_t i = 0; i < previews.size() && i < gridLayout.tiles.size(); ++i) {
-        if (!inScope(previews[i].window))
+        if (!inGridScope(previews[i].window))
             continue;
         auto  box   = gridLayout.tiles[i];
         float alpha = static_cast<float>(VISIBLE);
@@ -1452,7 +1410,7 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
         if (px.empty())
             continue;
         const bool SELECTED =
-            activeSelection == EActiveSelection::WINDOW && (int)i == selectedIndex;
+            inputActive && activeSelection == EActiveSelection::WINDOW && (int)i == selectedIndex;
         frameTiles.push_back({previews[i].window, px, alpha, SELECTED});
     }
 
@@ -1464,11 +1422,12 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
             (!workspace || !monitorScope.includes(MONITOR, workspace->m_monitor.lock())))
             continue;
         auto box = tapeLayout.tiles[i];
-        if (box.x + box.w + BORDER <= 0 || box.x - BORDER >= MONITOR->m_size.x)
+        if (box.x + box.w + BORDER <= 0 || box.x - BORDER >= MONITOR->m_size.x ||
+            box.y + box.h + BORDER <= 0 || box.y - BORDER >= MONITOR->m_size.y)
             continue;
         CBox       px = toPixelBox(box, SCALE).round();
-        const bool SELECTED =
-            activeSelection == EActiveSelection::WORKSPACE && (int)i == selectedWorkspaceIndex;
+        const bool SELECTED = inputActive && activeSelection == EActiveSelection::WORKSPACE &&
+            (int)i == selectedWorkspaceIndex;
         const bool DROP = (int)i == dropWorkspace;
         tapeFrames.push_back({i, px, SELECTED, DROP, workspaces[i].item.placeholder});
     }
@@ -1477,9 +1436,10 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
 
     // Cover the live workspace with the monitor wallpaper/background layers so
     // the overview never shows the workspace behind it through translucent parts.
-    render_monitor_background(ctx, MONITOR, NOW, nullptr);
+    if (!occludesScene())
+        render_monitor_background(ctx, MONITOR, NOW, nullptr);
 
-    Render::IHyprRenderer::addPassElement(ctx, makeUnique<CHyproPassElement>(false));
+    Render::IHyprRenderer::addPassElement(ctx, makeUnique<CHyproPassElement>(m_self, false));
 
     if (*PTAPELIVEPREVIEWS() != 0) {
         // Higher-fidelity workspace thumbnails: render each workspace's actual
@@ -1491,7 +1451,8 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
             const auto WORKSPACE = workspaces[tapeFrame.index].workspace;
             if (WORKSPACE)
                 render_workspace_windows_at_box(ctx, MONITOR, WORKSPACE, NOW, tapeFrame.boxPx,
-                                                static_cast<float>(VISIBLE));
+                                                static_cast<float>(VISIBLE),
+                                                workspaces[tapeFrame.index].windows);
         }
     }
 
@@ -1503,7 +1464,8 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
         render_window_at_box(ctx, tile.window, MONITOR, NOW, globalLogical, tile.alpha);
     }
 
-    if (drag.dragging() && inScope(dragWindow)) {
+    if (drag.dragging() && inGridScope(dragWindow) &&
+        MONITOR->logicalBox().containsPoint(pointerPosLocal + MONITOR->m_position)) {
         const auto   WIN_SIZE = stableWindowSize(dragWindow);
         const double W = std::min(MONITOR->m_size.x * 0.24, std::max(120.0, WIN_SIZE.x * 0.5));
         const double H = W * std::max(0.1, WIN_SIZE.y / std::max(1.0, WIN_SIZE.x));
@@ -1553,7 +1515,7 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
                        multiplyAlpha(tile.selected ? GRID_HOVER : GRID_NORMAL, VISIBLE));
     }
 
-    Render::IHyprRenderer::addPassElement(ctx, makeUnique<CHyproPassElement>(true));
+    Render::IHyprRenderer::addPassElement(ctx, makeUnique<CHyproPassElement>(m_self, true));
 
     if (Render::renderer()->shouldRenderCursor())
         Pointer::mgr()->renderSoftwareCursorsFor(ctx, pMonitor.lock(), Time::steadyNow(),
@@ -1619,8 +1581,7 @@ void CCombinedOverview::drawBackground(Render::CRenderContext& ctx) {
         if (INNER.w <= 1.0 || INNER.h <= 1.0)
             continue;
 
-        const auto WINDOWS = Desktop::windowState()->windows();
-        for (const auto& window : WINDOWS) {
+        for (const auto& window : workspaces[tape.index].windows) {
             if (!window || !window->mapped() || window->isHidden() ||
                 window->m_workspace != WORKSPACE)
                 continue;
@@ -1722,19 +1683,47 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
     for (const auto& tape : tapeFrames) {
         if (tape.index >= workspaces.size())
             continue;
-        const auto& LABEL = workspaces[tape.index].item.label;
-        if (LABEL.empty())
+        const auto& entry = workspaces[tape.index];
+        const auto& item  = entry.item;
+        const auto& LABEL = item.label;
+        if (LABEL.empty() || tape.boxPx.w <= 8 * SCALE || tape.boxPx.h <= 8 * SCALE)
             continue;
+        // Keep the activity marker independent of the font's glyph coverage.
+        if (item.active && std::min(tape.boxPx.w, tape.boxPx.h) >= 20 * SCALE) {
+            const int  radius = std::max(1, static_cast<int>(std::round(4 * SCALE)));
+            const CBox dot{tape.boxPx.x + 7 * SCALE, tape.boxPx.y + 7 * SCALE, 2.0 * radius,
+                           2.0 * radius};
+            Render::GL::gl()->renderRect(ctx, dot.copy().expand(2 * SCALE).round(),
+                                         multiplyAlpha(TEXT_BACKPLATE, VISIBLE),
+                                         {.damage = &FULL_DAMAGE, .round = radius * 2});
+            Render::GL::gl()->renderRect(ctx, dot, multiplyAlpha(TAPE_TEXT_COLOR, VISIBLE),
+                                         {.damage = &FULL_DAMAGE, .round = radius});
+        }
+        std::vector<std::string> lines{LABEL};
+        if (monitorScope.combined() && entry.workspace) {
+            if (const auto source = entry.workspace->m_monitor.lock()) {
+                const auto combined = source->m_name + " · " + lines.front();
+                if (tape.boxPx.w >= (combined.size() + 1) * TAPE_TEXT_SIZE)
+                    lines.front() = combined;
+                else
+                    lines.push_back(source->m_name);
+            }
+        }
         const int  MAX_WIDTH = std::max(1, static_cast<int>(tape.boxPx.w - 8.0 * SCALE));
-        const auto TEXT =
-            labels.textureForLines({LABEL}, TAPE_TEXT_SIZE, MAX_WIDTH, TAPE_TEXT_COLOR,
-                                   TEXT_FONT.empty() ? "Sans" : TEXT_FONT);
+        const auto TEXT = labels.textureForLines(lines, TAPE_TEXT_SIZE, MAX_WIDTH, TAPE_TEXT_COLOR,
+                                                 TEXT_FONT.empty() ? "Sans" : TEXT_FONT);
         if (!TEXT.texture)
             continue;
-        const double W = std::min(TEXT.size.x, tape.boxPx.w - 8.0 * SCALE);
-        const double H = TEXT.size.y;
+        const double fit = std::min(1.0, (tape.boxPx.h - 8.0 * SCALE) / TEXT.size.y);
+        const double W   = TEXT.size.x * fit;
+        const double H   = TEXT.size.y * fit;
         CBox         labelBox{tape.boxPx.x + (tape.boxPx.w - W) / 2.0,
                               tape.boxPx.y + tape.boxPx.h - H - 4.0 * SCALE, W, H};
+        if (!tape.placeholder)
+            Render::GL::gl()->renderRect(
+                ctx, labelBox.copy().expand(3.0 * SCALE).round(),
+                multiplyAlpha(TEXT_BACKPLATE, VISIBLE),
+                {.damage = &FULL_DAMAGE, .round = static_cast<int>(3 * SCALE)});
         Render::GL::gl()->renderTexture(ctx, TEXT.texture, labelBox,
                                         {.damage = &FULL_DAMAGE, .a = static_cast<float>(VISIBLE)});
     }
@@ -1743,9 +1732,13 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
         const int PADDING   = std::max(4, static_cast<int>(std::round(8.0 * SCALE)));
         const int FONT_SIZE = std::max(1, static_cast<int>(std::round((TEXT_SIZE + 2) * SCALE)));
         const int MAX_WIDTH =
-            std::max(1, static_cast<int>(std::round(MONITOR->m_transformedSize.x * 0.72)));
+            std::max(1, static_cast<int>(std::round(tapeLayout.gridArea.w * SCALE * 0.72)));
         std::vector<std::string> lines;
-        if (SHOW_FILTER)
+        const double             filterBottom =
+            filterMode && !overlaySuspended && Overview::controller().active().get() == this ?
+            drawFilterBox(ctx, SCALE, VISIBLE) :
+            0;
+        if (SHOW_FILTER && !filterBottom)
             lines.push_back("Filter: " + filterQuery + (filterMode ? "_" : ""));
         if (TRUNCATED) {
             std::string hint = "Showing " + std::to_string(previews.size()) + " of " +
@@ -1761,14 +1754,11 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
         const auto TEXT = labels.textureForLines(lines, FONT_SIZE, MAX_WIDTH, TEXT_COLOR,
                                                  TEXT_FONT.empty() ? "Sans" : TEXT_FONT);
         if (TEXT.texture) {
-            const double TAPE_BOTTOM =
-                (std::max<double>(8.0, static_cast<double>(*PTAPEMARGIN())) +
-                 std::max<double>(1.0, static_cast<double>(*PTAPEHEIGHT())) +
-                 std::max<double>(8.0, static_cast<double>(*PTAPEGAP())) / 2.0) *
-                SCALE;
-            CBox promptBox{
-                std::round((MONITOR->m_transformedSize.x - TEXT.size.x) / 2.0),
-                std::round(std::max(TAPE_BOTTOM - TEXT.size.y / 2.0, 4.0)),
+            const auto& area = tapeLayout.gridArea;
+            CBox        promptBox{
+                std::round(area.middle().x * SCALE - TEXT.size.x / 2.0),
+                std::round(
+                    std::max(area.y * SCALE - TEXT.size.y / 2.0, filterBottom + 2.0 * PADDING)),
                 TEXT.size.x,
                 TEXT.size.y,
             };
@@ -1782,23 +1772,4 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
     }
 
     labels.endFrame();
-}
-
-bool overviewActive() {
-    return g_pOverview != nullptr && overviewSessionAllowed();
-}
-
-void closeOverviewImmediately() {
-    const auto MONITOR = g_pOverview ? g_pOverview->pMonitor.lock() : nullptr;
-    setOverviewMonitor(nullptr);
-    g_pOverview.reset();
-
-    if (Render::renderer()) {
-        auto& PASS = Render::renderer()->context().m_pass;
-        PASS.removeAllOfType("CHyproPassElement");
-        PASS.removeAllOfType("HyproOverviewRenderContextPassElement");
-        PASS.removeAllOfType("HyproRenderContextPassElement");
-        if (MONITOR)
-            Render::renderer()->damageMonitor(MONITOR);
-    }
 }

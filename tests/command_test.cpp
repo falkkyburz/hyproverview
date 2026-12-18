@@ -137,6 +137,16 @@ static void testDefaultsAndBasicCommands() {
 }
 
 static void testCommandOptions() {
+    const auto only = parseOverviewCommand("open only_current_workspace filter");
+    expect(only && only->options.acceptsWorkspace(true) && !only->options.acceptsWorkspace(false),
+           "only-current-workspace must follow the active workspace");
+    const auto include = parseOverviewCommand("current-workspace");
+    expect(include && include->options.acceptsWorkspace(true) &&
+               include->options.acceptsWorkspace(false),
+           "current-workspace must still include other workspaces");
+    expect(!parseOverviewCommand("other-workspaces only-current-workspace") &&
+               !parseOverviewCommand("only-current-workspace exclude-current-workspace"),
+           "exclusive workspace flags conflict in either order");
     const std::vector<std::pair<std::string_view, bool>> CURRENT_FLAGS = {
         {"exclude-current-workspace", false},
         {"without-current-workspace", false},

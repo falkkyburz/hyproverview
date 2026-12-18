@@ -2,11 +2,11 @@
 
 #include <functional>
 #include <optional>
+#include <span>
 
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 #include <hyprland/src/helpers/math/Math.hpp>
 #include <hyprland/src/helpers/time/Time.hpp>
-#include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprutils/math/Box.hpp>
 
 namespace Render {
@@ -29,18 +29,14 @@ void render_monitor_background(Render::CRenderContext& ctx, PHLMONITOR monitor,
 // Renders the workspace wallpaper and windows into a monitor-local pixel box.
 void render_workspace_windows_at_box(Render::CRenderContext& ctx, PHLMONITOR monitor,
                                      PHLWORKSPACE workspace, const Time::steady_tp& time, CBox box,
-                                     float alpha);
+                                     float alpha, std::span<const PHLWINDOW> windows);
 
 // Install all function hooks required for scaled rendering. Returns false and logs an
 // error if any required symbol is missing or fails to hook, cleaning up partial state.
 bool initializeRenderHooks();
 void shutdownRenderHooks();
 
-// Monitor currently displaying the overview, or nullptr when inactive. Used by the
-// renderWorkspace/shouldRenderWindow/isSolitaryBlocked hooks.
-void       setOverviewMonitor(PHLMONITOR monitor);
-
-PHLMONITOR getOverviewMonitor();
+// Used by the renderWorkspace/shouldRenderWindow/isSolitaryBlocked hooks.
 bool       overviewActiveForMonitor(PHLMONITOR monitor);
 
 // Optional callback used by the renderWorkspace hook to draw the combined overview in

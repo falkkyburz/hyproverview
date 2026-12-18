@@ -3,9 +3,18 @@
 #include "types.hpp"
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Hypro {
+    enum class ETapeEdge {
+        TOP,
+        BOTTOM,
+        LEFT,
+        RIGHT
+    };
+    ETapeEdge tapeEdge(std::string_view position);
+
     struct SWorkspaceTapeItem {
         std::string key;
         std::string label;
@@ -30,12 +39,17 @@ namespace Hypro {
         double            contentWidth = 0.0;
         double            maxScroll    = 0.0;
         double            scrollOffset = 0.0;
+        bool              vertical     = false;
+        SBox              gridArea;
     };
 
     SWorkspaceTapeLayout layoutWorkspaceTape(const std::vector<SWorkspaceTapeItem>& items,
                                              double viewportWidth, double top, double monitorAspect,
                                              const SWorkspaceTapeOptions& options      = {},
                                              double                       scrollOffset = 0.0);
+    SWorkspaceTapeLayout layoutMonitorTape(std::vector<SWorkspaceTapeItem> items, SSize monitor,
+                                           ETapeEdge edge, const SWorkspaceTapeOptions& options,
+                                           double scroll);
     int                  workspaceTapeIndexAt(const SWorkspaceTapeLayout& layout, SPoint point);
     int    moveWorkspaceTapeSelection(int current, int count, int delta, bool wrap = false);
     void   ensureWorkspaceTapeSelectionVisible(int selected, int count,

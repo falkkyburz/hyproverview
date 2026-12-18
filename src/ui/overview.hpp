@@ -20,6 +20,7 @@
 #include "core/keys.hpp"
 #include "core/workspace_tape.hpp"
 #include "render/labels.hpp"
+#include "overview/OverviewController.hpp"
 
 namespace EventLoop {
     class CEventLoopTimer;
@@ -76,6 +77,7 @@ class CCombinedOverview {
     struct SWorkspaceEntry {
         PHLWORKSPACE              workspace;
         Hypro::SWorkspaceTapeItem item;
+        std::vector<PHLWINDOW>    windows;
     };
 
     struct SFrameTile {
@@ -99,6 +101,7 @@ class CCombinedOverview {
     };
 
     void collectWindows();
+    bool inGridScope(const PHLWINDOW& window) const;
     void collectWorkspaces();
     void rebuildVisiblePreviews();
     void updateTapeLayout();
@@ -113,7 +116,18 @@ class CCombinedOverview {
     void startKeyRepeat(const SP<IKeyboard>& keyboard, uint32_t keycode, Hypro::EKeyAction action);
     void stopKeyRepeat();
     void setFilterQuery(std::string query);
-    void finishClose();
+    struct SFilterBox;
+    static constexpr double FILTER_HEIGHT = 42;
+    static constexpr double FILTER_MARGIN = 8;
+    SP<SFilterBox>          filterBox;
+    bool                    filterGrab = false;
+    void                    resetFilterBox();
+    uint32_t                deleteKeysym = XKB_KEY_BackSpace;
+    double                  drawFilterBox(Render::CRenderContext& ctx, double scale, float alpha);
+    bool                    filterPointer(const Vector2D& pos, std::optional<bool> button = {});
+    bool                    editFilter(uint32_t sym, const std::string& text, uint32_t mods);
+    void                    beginClose();
+    void                    installChangeHooks();
     double                                animationVisibleAmount() const;
     bool                                  animationComplete() const;
     void                                  applyDropTarget(const Hypro::SDropTarget& target);
@@ -136,6 +150,7 @@ class CCombinedOverview {
     uint64_t                              keyBindingsGeneration = 0;
     Hypro::SWorkspaceTapeLayout           tapeLayout;
     Hypro::SWindowGridLayout              gridLayout;
+    std::vector<Hypro::SSize>             gridSizes;
     std::size_t                           matchedWindowCount = 0;
     Hypro::CDragTracker                   drag;
     Hypro::COverviewLabels                labels;
@@ -177,11 +192,8 @@ class CCombinedOverview {
     WP<IKeyboard>                         repeatingKeyboard;
     Hypro::EKeyAction                     repeatingAction = Hypro::EKeyAction::PASS;
     Input::ModifierMask                   repeatingMods{Input::HL_MODIFIER_NONE};
-    CHyprSignalListener                   mouseMoveHook;
-    CHyprSignalListener                   touchMoveHook;
-    CHyprSignalListener                   touchDownHook;
-    CHyprSignalListener                   touchUpHook;
-    CHyprSignalListener                   touchCancelHook;
+    WP<CCombinedOverview>                 m_self;
+    friend class Overview::CController;
     std::vector<CHyprSignalListener>      windowChangeHooks;
 
     friend void handleOverviewKey(const IKeyboard::SKeyEvent& event, Event::SCallbackInfo& info);
@@ -189,8 +201,6 @@ class CCombinedOverview {
                                      Event::SCallbackInfo&         info);
     friend bool handleOverviewAxis(const IPointer::SAxisEvent& event, Event::SCallbackInfo& info);
 };
-
-inline std::unique_ptr<CCombinedOverview> g_pOverview;
 
 bool                                      overviewActive();
 void                                      closeOverviewImmediately();

@@ -55,7 +55,7 @@
       hyproverview = self.packages.${system}.default;
       unit-tests = self.packages.${system}.default.overrideAttrs (old: {
         inherit src;
-        cmakeFlags = (old.cmakeFlags or []) ++ ["-DBUILD_TESTING=ON" "-DHYPRO_SANITIZE=ON" "-DCMAKE_CXX_FLAGS_RELEASE=-O0"];
+        cmakeFlags = (old.cmakeFlags or []) ++ ["-DBUILD_TESTING=ON" "-DHYPRO_SANITIZE=ON" "-DCMAKE_CXX_FLAGS_RELEASE=-O1"];
         doCheck = true;
         checkPhase = ''
           ctest --output-on-failure

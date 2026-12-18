@@ -24,4 +24,14 @@ commit, plugin commit and results. Do not use real confidential text.
    input returns to normal. Reload configuration, unload and reload the
    plugin using the same loading method, both idle and during filtering.
    Verify bindings fire once, custom overrides survive locking, the cursor
-   is restored and no filter text appears in plugin logs.
+    is restored and no filter text appears in plugin logs.
+5. **Search:** Put a terminal on workspace `42` and another on `name:büro`.
+   Open with `{action="open", initial_query="terminal büro"}` and verify only
+   the named workspace matches. Search `terminal studio`, rename `42` to
+   `studio` without closing the overview and check that the result appears.
+   Search `terminal 42` to confirm that the number still matches.
+6. **Grid scope:** Repeat with `only_current_workspace=true` on a different
+   workspace. Confirm no matches, then switch to `42` and verify the result
+   appears. Drop it on another workspace and verify it leaves the grid but
+   remains on the tape. Close and reopen with `open filter` and verify an
+   empty query. Repeat with `per-monitor` and different active workspaces.

@@ -8,6 +8,7 @@
 #include <hyprland/src/desktop/state/WindowState.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/output/Monitor.hpp>
+#include <hyprland/src/workspace/HLWorkspace.hpp>
 #include <hyprland/src/pointer/PointerController.hpp>
 
 #include <algorithm>
@@ -84,9 +85,15 @@ namespace Hypro::WindowGridRuntime {
         if (!window)
             return "";
 
-        return lowercase(windowTitle(window) + " " + windowClass(window) + " " +
-                         window->metadata().initialTitle() + " " +
-                         window->metadata().initialAppID());
+        const auto& metadata = window->metadata();
+        auto text = metadata.title() + " " + metadata.appID() + " " + metadata.initialTitle() +
+            " " + metadata.initialAppID();
+        if (const auto& workspace = window->m_workspace) {
+            text += " " + workspace->displayName() + " " + workspace->addressableName();
+            if (const auto id = workspace->numberedID())
+                text += " " + std::to_string(*id);
+        }
+        return lowercase(std::move(text));
     }
 
     SWindowSnapshot snapshotWindow(const PHLWINDOW& window) {

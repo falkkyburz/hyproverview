@@ -7,12 +7,12 @@
     X(CIntValue, INTEGER, PMARGIN, "margin", "margin around the window grid", 48)                  \
     X(CColorValue, INTEGER, PBACKGROUND, "background", "overview background color", 0x66101014)    \
     X(CIntValue, INTEGER, PBACKGROUNDBLUR, "background_blur",                                      \
-      "background blur applications (0, 1 or 2)", 2)                                               \
+      "background blur applications (0, 1 or 2)", 1)                                               \
     X(CColorValue, INTEGER, PBORDER, "border_col", "window tile border color", 0x33FFFFFF)         \
     X(CColorValue, INTEGER, PHOVERBORDER, "hover_border_col", "selected window tile border color", \
       0xEE66CCFF)                                                                                  \
     X(CIntValue, INTEGER, PBORDERSIZE, "border_size", "window tile border size", 3)                \
-    X(CStringValue, STRING, PMONITORSCOPE, "monitor_scope", "monitors to include: all or current", \
+    X(CStringValue, STRING, PMONITORSCOPE, "monitor_scope", "scope: current, all or per-monitor",  \
       "current")                                                                                   \
     X(CIntValue, INTEGER, PNAVIGATIONWRAP, "navigation_wrap", "wrap grid and tape navigation", 0)  \
     X(CStringValue, STRING, PWINDOWORDER, "window_order", "order: natural, app, workspace or mru", \
@@ -24,9 +24,9 @@
     X(CIntValue, INTEGER, PMOVETOOVERVIEWMONITOR, "move_to_overview_monitor",                      \
       "move the selected workspace to the overview monitor on activation", 0)                      \
     X(CIntValue, INTEGER, PTAPEGAP, "tape_gap", "gap between workspace tape tiles", 12)            \
-    X(CIntValue, INTEGER, PTAPEMARGIN, "tape_margin", "horizontal margin of the workspace tape",   \
-      24)                                                                                          \
-    X(CIntValue, INTEGER, PTAPEHEIGHT, "tape_height", "workspace tape tile height", 120)           \
+    X(CIntValue, INTEGER, PTAPEMARGIN, "tape_margin", "workspace tape margin", 24)                 \
+    X(CIntValue, INTEGER, PTAPEHEIGHT, "tape_height", "workspace tape thickness", 120)             \
+    X(CStringValue, STRING, PTAPEPOSITION, "tape_position", "top, bottom, left or right", "top")   \
     X(CColorValue, INTEGER, PTAPEBACKGROUND, "tape_background", "workspace tape tile background",  \
       0xCC1A1A22)                                                                                  \
     X(CColorValue, INTEGER, PTAPEBORDER, "tape_border_col", "workspace tape tile border",          \
@@ -52,8 +52,8 @@
       "render live workspace thumbnails on the workspace tape", 1)                                 \
     X(CIntValue, INTEGER, PDRAGTHRESHOLD, "drag_threshold",                                        \
       "pixels of movement before a window press becomes a drag", 6)                                \
-    X(CIntValue, INTEGER, PGESTUREOPEN, "gesture_open",                                            \
-      "open the overview with a trackpad swipe gesture", 1)                                        \
+    X(CIntValue, INTEGER, PGESTUREOPEN, "gesture_open", "enable built-in trackpad swipe gestures", \
+      0)                                                                                           \
     X(CIntValue, INTEGER, PGESTUREFINGERS, "gesture_open_fingers",                                 \
       "finger count for the swipe gesture that opens the overview", 3)                             \
     X(CIntValue, INTEGER, PGESTUREDISTANCE, "gesture_open_distance",                               \

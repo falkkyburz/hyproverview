@@ -4,15 +4,14 @@
 
 Build a Hyprland plugin named `hyproverview` with one combined overview mode:
 
-- a horizontal workspace tape across the top showing live workspace thumbnails
-- a `hyprwinview`-style live grid of all windows below it, with filtering, keyboard navigation, focus, and bring-to-current-workspace
+- a workspace tape on any edge showing live workspace thumbnails
+- a `hyprwinview`-style live window grid beside it, with filtering, keyboard navigation, focus, and bring-to-current-workspace
 - dragging a window tile onto a workspace tape tile moves that window to the target workspace at workspace granularity, independent of the target layout (dwindle, master, monocle, scrolling, floating, etc.)
 - clicking a workspace tile switches that monitor to the workspace
 
 The abandoned upstream PR (#15898 `overview: add overview`) and the sibling
-`~/dev/hyprwinview` plugin are the reference implementations. The installed
-Hyprland headers are commit `f076bd91` (newer than the local ~/dev/Hyprland
-checkout), and `~/dev/hyprwinview-hyprpm` contains the already-adapted version of
+`~/dev/hyprwinview` plugin are the reference implementations. The local build
+and `flake.lock` target Hyprland `67d56b358`. `~/dev/hyprwinview-hyprpm` contains an adapted version of
 hyprwinview for those headers — prefer it for runtime API paths such as
 `EventLoop::mgr()`, `Input::mgr()`, `Render::renderer()`, `Render::GL::gl()`,
 `State::Workspace::state()`, and `Pointer::Cursor::overrideController()`. A copy of the PR
@@ -27,10 +26,60 @@ tree is kept at `/tmp/opencode/hyproverview-pr-ref` during development.
 - Cross-workspace dragging is workspace-level. Placement within the target
   workspace is delegated to Hyprland/layout defaults via
   `moveWindowToWorkspace`.
-- No embedded HyprToolkit dependency initially; use the plugin's own text/filter
-  rendering like `hyprwinview`.
+- Prefer Hyprland's own services for gestures, workspace state and UI. Use its
+  embedded Hyprtoolkit host for the filter below.
+
+## Search and workspace options
+
+Implemented from the [shared review](https://chatgpt.com/share/6b24f3ed-ac74-83ed-b247-f6df69b76215):
+
+1. `WindowGridRuntime::searchableWindowText` indexes display names, addressable
+   names and numbered IDs alongside app and title metadata. Workspace and window
+   events refresh the index after moves and renames.
+2. Lua `initial_query` seeds each view before the first grid layout. A nonempty
+   seed enables editing unless explicitly overridden.
+3. `only-current-workspace` restricts the grid before applying the preview cap,
+   leaving the tape available. It conflicts with `other-workspaces`.
+
+### Filter input
+
+`src/ui/FilterBox.cpp` uses Hyprland's `Toolkit::host()` and Hyprtoolkit's
+`CTextboxBuilder` on the compositor GL context and event loop. Only the
+active view owns a textbox. Surface damage invalidates its small framebuffer;
+`onTextEdited` updates the view's query. Result navigation, submit, Escape
+and key repeat stay in `src/ui/input.cpp`. Switching outputs releases the
+previous textbox but keeps its query. Closing the session discards queries.
+If the backend is absent the existing prompt handles text entry.
+
+### Release checks
+
+- In `per-monitor` mode, test a portrait screen beside a landscape screen at
+  different scales. Check all four tape edges, local drops to `+`, cancellation
+  on release outside the source monitor, and dismissal across both outputs.
+- On two monitors, open on the higher-numbered workspace. Both active labels
+  should have dots; initial tape selection should stay local. Check special
+  workspaces, switching and unplugging the other monitor.
+- Check grouped and monocle windows before relaxing hidden-window exclusions.
+  Confirm lock dismissal and horizontal workspace gestures in a live session.
+- Add a `hyprpm.toml` commit pair once a plugin commit is verified against
+  a specific Hyprland release. The current target is a development snapshot.
 
 ## Architecture
+
+### Hyprland integration boundary
+
+- `src/overview/OverviewController.*` owns the session, input target and
+  per-output views. The render pass holds a Hyprutils weak pointer to its view.
+  For an in-tree port, register `Overview::CController` with Hyprland's manager
+  registry, with event bus, input, renderer and session lock dependencies.
+- Keep the grid, tape, drag and query algorithms in `src/core/` testable without
+  a running compositor. Use Hyprland's monitor state, workspace placement and
+  global window controllers for the corresponding runtime operations.
+- Replace `src/main.cpp` plugin registration with native config, dispatcher and
+  Lua registration. Port the pass element to `src/render/pass/`. Replace the
+  hook installation and symbol lookups in `src/render/render.cpp` with direct
+  renderer calls, including the direct-scanout guard and scaled clipping.
+  Validate mixed-scale outputs, lock, direct scanout and damage in `hyprtester`.
 
 ### Pure core (`src/core/`, static library `hyproverview_core`)
 
@@ -39,7 +88,7 @@ No Hyprland headers, fully unit-testable with `ctest`.
 - `core/types.hpp`, `core/strings.*` — shared geometry/string helpers.
 - `core/window_grid.*` — window grid layout, serpentine visual-cell mapping,
   keyboard selection movement, hit testing, query tokenizing/matching, grouping.
-- `core/workspace_tape.*` — workspace tape item list, horizontal layout with
+- `core/workspace_tape.*` — workspace tape item list, four-edge layout with
   scrolling, selection movement, ensure-selected-visible, hit testing.
 - `core/drag_drop.*` — drag threshold state and drop-target resolution between
   window tiles and workspace tape tiles.
@@ -224,13 +273,13 @@ void render_workspace_at_box(Render::CRenderContext& ctx, PHLMONITOR monitor,
                              PHLWORKSPACE workspace, const Time::steady_tp& time, CBox box);
 bool initializeRenderHooks();
 void shutdownRenderHooks();
-void setOverviewMonitor(PHLMONITOR monitor); // nullable; used by hooks/isSolitaryBlocked
+bool overviewActiveForMonitor(PHLMONITOR monitor);
 ```
 Use plugin handle from `src/globals.hpp` (`inline HANDLE PHANDLE`). `initializeRenderHooks`
 returns false with a logged error if any required symbol hook is missing, and cleans
 up hooks it already installed. Do not rely on `ht_manager` or any hyprwinview
 workspace code; replace those checks with a neutral callback such as
-`setOverviewMonitor`/`overviewActiveForMonitor`. Keep pass element names prefixed
+`overviewActiveForMonitor`. Keep pass element names prefixed
 `Hypro...` so unload cleanup can remove them. Also provide `src/render/text.hpp` +
 `src/render/labels.hpp/.cpp` (cairo text elision/measuring and text texture cache
 adapted from `~/dev/hyprwinview/src/overview/text.hpp` and `labels.*`, namespace
@@ -251,25 +300,46 @@ normal navigation mode (not filter mode). Update command parsing to refer to
 
 - Core modules, tests, plugin lifecycle, settings, dispatcher, Lua API,
   render hooks, combined overview controller, and input routing compile against
-  the installed Hyprland f076bd91 headers.
+  the installed Hyprland 67d56b358 headers.
 - **High-fidelity workspace thumbnails are now the default:** tape tiles call
-  `render_workspace_windows_at_box` (directly using Hyprland's scene-selection
-  render path in `WORKSPACE_WINDOWS` mode, scaled/clipped per tile) so actual
-  application windows show in thumbnails. `tape_live_previews = 0` keeps the
+  `render_workspace_windows_at_box` with each workspace's cached window list.
+  The renderer samples current geometry and live surfaces for visible tiles,
+  drawing tiled windows before floating ones. `tape_live_previews = 0` keeps the
   schematic low-GPU fallback. The overview remains event-driven once settled and
   renders the monitor wallpaper background instead of the workspace behind it.
 - **Input accessibility:** keyboard (grid navigation, tape navigation,
-  filtering, focus/bring/close), touchpad (3-finger up opens overview, scroll
-  pans tape, horizontal swipe moves tape selection, tap/drag), touchscreen
-  (tap, drag-to-workspace, tape horizontal pan, cancel handling), and mixed
+  filtering, focus/bring/close), touchpad (optional 3-finger up opens overview,
+  scroll pans tape, swipe along tape moves selection, tap/drag), touchscreen
+  (tap, drag-to-workspace, tape pan, cancel handling), and mixed
   input are supported. Key/live-pointer routing is event-driven; pointer drag
   and touch use separate tracking so combinations do not fight each other.
 - The overview background renders monitor wallpaper/background layers via
   `render_monitor_background` before drawing the dim/tiles, so translucent
   overview elements show wallpaper rather than the workspace behind.
-- Gesture-open settings: `gesture_open` (default 1), `gesture_open_fingers`
-  (default 3), `gesture_open_distance` (default 60). The plugin consumes the
+- Gesture-open settings: `gesture_open` (default 0), `gesture_open_fingers`
+  (default 3), `gesture_open_distance` (default 60). When enabled the plugin consumes the
   matching 3-finger swipe even while closed to open the overview.
+
+## Rendering baseline
+
+Nested Hyprland `67d56b358`, Intel Iris Xe, 1916×1051 at 60 Hz, four animated
+`weston-simple-shm` clients on one workspace. The isolated test used a local
+Aquamarine build negotiating xdg-shell v5 with the headless parent. With the
+debug overlay off, divide Hyprland's DRM render-engine busy time by output
+surface commits over two seconds. These are approximate GPU costs for the
+whole compositor, not end-to-end latency or plugin-only timings.
+
+| Blur applications | Live tape | GPU ms/commit |
+| --- | --- | ---: |
+| 0 | yes | 2.37 |
+| 1 | yes | 4.16 |
+| 2 | yes | 5.67 |
+| 1 | no | 4.09 |
+
+The live tile changed between captures 250 ms apart. Pausing all clients
+after settling yielded zero commits and zero measured GPU work in one second.
+Keep one blur application as the default. Recheck with many occupied workspaces
+and both outputs animating before adding framebuffer caching.
 
 ## Future fidelity steps (later, opt-in)
 

@@ -47,12 +47,14 @@ namespace Hypro {
 
         enum class EOptionFlag : std::uint8_t {
             EXCLUDE_CURRENT_WORKSPACE,
+            ONLY_CURRENT_WORKSPACE,
             INCLUDE_CURRENT_WORKSPACE,
             START_IN_FILTER_MODE,
             START_IN_NAVIGATION_MODE,
         };
 
-        constexpr std::array<std::pair<std::string_view, EOptionFlag>, 26> OPTION_FLAGS = {{
+        constexpr std::array<std::pair<std::string_view, EOptionFlag>, 27> OPTION_FLAGS = {{
+            {"only-current-workspace", EOptionFlag::ONLY_CURRENT_WORKSPACE},
             {"exclude-current-workspace", EOptionFlag::EXCLUDE_CURRENT_WORKSPACE},
             {"without-current-workspace", EOptionFlag::EXCLUDE_CURRENT_WORKSPACE},
             {"no-current-workspace", EOptionFlag::EXCLUDE_CURRENT_WORKSPACE},
@@ -83,6 +85,9 @@ namespace Hypro {
 
         void applyFlag(EOptionFlag flag, SWindowOverviewOptions& options) {
             switch (flag) {
+                case EOptionFlag::ONLY_CURRENT_WORKSPACE:
+                    options.onlyCurrentWorkspace = true;
+                    return;
                 case EOptionFlag::EXCLUDE_CURRENT_WORKSPACE:
                     options.includeCurrentWorkspace = false;
                     return;
@@ -155,6 +160,8 @@ namespace Hypro {
 
             if (!applyOption(TOKEN, command.options))
                 return std::unexpected("unknown overview argument: " + TOKEN);
+            if (command.options.onlyCurrentWorkspace && !command.options.includeCurrentWorkspace)
+                return std::unexpected("only-current-workspace conflicts with other-workspaces");
         }
 
         return command;

@@ -17,6 +17,11 @@ int main() {
         assert(!Hypro::CMonitorScope(setting).includes(first, second));
 
     const Hypro::CMonitorScope global(" ALL ");
+    const Hypro::CMonitorScope separate(" Per-Monitor ");
+    assert(separate.perMonitor() && !global.perMonitor() && !local.perMonitor());
+    assert(separate.includes(first, first) && separate.includes(second, second));
+    assert(!separate.includes(first, second) && !separate.includes(second, first));
+    assert(!Hypro::CMonitorScope("per monitor").perMonitor());
     assert(global.includes(first, second));
     owner.reset();
     assert(!global.includes(first, owner.lock()));

@@ -9,8 +9,9 @@
 #include "ui/overview.hpp"
 
 namespace {
-    CCombinedOverview* interactiveOverview() {
-        return g_pOverview && !g_pOverview->isClosing() ? g_pOverview.get() : nullptr;
+    SP<CCombinedOverview> interactiveOverview() {
+        auto view = Overview::controller().active();
+        return view && !view->isClosing() ? view : nullptr;
     }
 
     SDispatchResult openOverview(const Hypro::SWindowOverviewOptions& options) {
@@ -18,14 +19,12 @@ namespace {
         if (!MONITOR)
             return {.success = false, .error = "no focused monitor"};
 
-        closeOverviewImmediately();
-        g_pOverview = std::make_unique<CCombinedOverview>(MONITOR, options);
-        setOverviewMonitor(MONITOR);
+        Overview::controller().open(MONITOR, options);
         return {};
     }
 
     void closeWithSelection(bool bring, bool replaceInitial) {
-        if (auto* overview = interactiveOverview())
+        if (auto overview = interactiveOverview())
             overview->activateSelection(bring, replaceInitial);
     }
 }
@@ -40,17 +39,17 @@ SDispatchResult runHyproCommand(const Hypro::SOverviewCommand& command) {
         case EOverviewAction::BRING: closeWithSelection(true, false); return {};
         case EOverviewAction::BRING_REPLACE: closeWithSelection(true, true); return {};
         case EOverviewAction::CLOSE:
-            if (auto* overview = interactiveOverview())
+            if (auto overview = interactiveOverview())
                 overview->close(false);
             return {};
         case EOverviewAction::TOGGLE:
-            if (auto* overview = interactiveOverview()) {
+            if (auto overview = interactiveOverview()) {
                 overview->close(false);
                 return {};
             }
             return openOverview(command.options);
         case EOverviewAction::TOGGLE_FILTER:
-            if (auto* overview = interactiveOverview()) {
+            if (auto overview = interactiveOverview()) {
                 overview->toggleFilterMode();
                 return {};
             }

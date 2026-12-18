@@ -1,4 +1,5 @@
 #include "workspace_tape.hpp"
+#include "strings.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -70,9 +71,61 @@ namespace Hypro {
         return layout;
     }
 
+    ETapeEdge tapeEdge(std::string_view position) {
+        const auto value = trimmedLower(position);
+        if (value == "bottom" || value == "down")
+            return ETapeEdge::BOTTOM;
+        if (value == "left")
+            return ETapeEdge::LEFT;
+        if (value == "right")
+            return ETapeEdge::RIGHT;
+        return ETapeEdge::TOP;
+    }
+
+    SWorkspaceTapeLayout layoutMonitorTape(std::vector<SWorkspaceTapeItem> items, SSize monitor,
+                                           ETapeEdge edge, const SWorkspaceTapeOptions& options,
+                                           double scroll) {
+        // Lay out along one axis, then transpose the boxes, not the previews.
+        const bool vertical = edge == ETapeEdge::LEFT || edge == ETapeEdge::RIGHT;
+        const bool far      = edge == ETapeEdge::BOTTOM || edge == ETapeEdge::RIGHT;
+        if (vertical)
+            std::swap(monitor.w, monitor.h);
+        auto sizing          = options;
+        sizing.marginX       = std::clamp(options.marginX, 0.0, monitor.w / 8);
+        const double margin  = std::min(std::max(8.0, options.marginX), monitor.h / 8);
+        const double gap     = std::min(std::max(8.0, options.gap), monitor.h / 8);
+        const double aspect  = monitor.w / std::max(1.0, monitor.h);
+        double       longest = aspect;
+        for (auto& item : items) {
+            if (vertical && item.sourceAspect > 0)
+                item.sourceAspect = 1.0 / item.sourceAspect;
+            longest = std::max(longest, nonNegative(item.sourceAspect));
+        }
+        // Fit even the widest source on a narrow output and leave half for the grid.
+        const double limit  = std::min(monitor.h / 2 - margin - gap,
+                                       (monitor.w - 2 * sizing.marginX) / std::max(0.01, longest));
+        sizing.height       = std::clamp(options.height, 1.0, std::max(1.0, limit));
+        const double offset = far ? monitor.h - margin - sizing.height : margin;
+        const double reserved = margin + sizing.height + gap;
+        auto         layout = layoutWorkspaceTape(items, monitor.w, offset, aspect, sizing, scroll);
+        layout.gridArea = {0, far ? 0.0 : reserved, monitor.w, std::max(1.0, monitor.h - reserved)};
+        layout.vertical = vertical;
+        if (vertical) {
+            const auto transpose = [](SBox& box) {
+                std::swap(box.x, box.y);
+                std::swap(box.w, box.h);
+            };
+            transpose(layout.gridArea);
+            for (auto& tile : layout.tiles)
+                transpose(tile);
+            std::swap(layout.tileWidth, layout.tileHeight);
+        }
+        return layout;
+    }
+
     int workspaceTapeIndexAt(const SWorkspaceTapeLayout& layout, SPoint point) {
-        if (layout.maxScroll > 0 &&
-            (point.x < 0 || point.x >= layout.contentWidth - layout.maxScroll))
+        const double along = layout.vertical ? point.y : point.x;
+        if (layout.maxScroll > 0 && (along < 0 || along >= layout.contentWidth - layout.maxScroll))
             return -1;
         for (size_t i = 0; i < layout.tiles.size(); ++i) {
             if (layout.tiles[i].contains(point))
@@ -130,7 +183,8 @@ namespace Hypro {
         const SBox& TILE = layout.tiles[static_cast<size_t>(selected)];
         // Match WorkspaceMiniStripLayout: center the selection unless that
         // would leave empty space beyond the first or last workspace.
-        scrollOffset = clampWorkspaceTapeScroll(
-            layout.scrollOffset + TILE.middle().x - VIEWPORT_W / 2, layout);
+        const double center = layout.vertical ? TILE.middle().y : TILE.middle().x;
+        scrollOffset =
+            clampWorkspaceTapeScroll(layout.scrollOffset + center - VIEWPORT_W / 2, layout);
     }
 }

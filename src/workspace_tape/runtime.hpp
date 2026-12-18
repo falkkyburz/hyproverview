@@ -27,8 +27,7 @@ namespace Hypro::WorkspaceTapeRuntime {
     std::vector<SWorkspaceTapeItem> collectWorkspaceTapeItems(PHLMONITOR monitor = nullptr,
                                                               const SCollectOptions& options = {});
 
-    SWorkspaceTapeItem              workspaceTapeItem(const PHLWORKSPACE& workspace,
-                                                      const PHLMONITOR&   monitor = nullptr);
+    SWorkspaceTapeItem              workspaceTapeItem(const PHLWORKSPACE& workspace);
 
     // Creates the workspace for key if it does not exist yet and marks it ready.
     // Numbered keys create numbered workspaces; "special:..." keys create special

@@ -1,5 +1,4 @@
 #include "render.hpp"
-#include "session.hpp"
 
 #include <dlfcn.h>
 
@@ -12,7 +11,6 @@
 #include <hyprland/src/config/ConfigValue.hpp>
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/desktop/DesktopTypes.hpp>
-#include <hyprland/src/desktop/state/WindowState.hpp>
 #include <hyprland/src/desktop/view/LayerSurface.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/protocols/core/Compositor.hpp>
@@ -83,7 +81,6 @@ namespace {
     void*                  g_renderWindow           = nullptr;
     bool                   g_hooksInitialized       = false;
 
-    PHLMONITORREF          g_overviewMonitor;
     OverviewRenderCallback g_overviewRenderCallback;
     PHLWORKSPACE           g_workspaceRenderFilter;
 
@@ -474,7 +471,7 @@ static void render_monitor_wallpaper_at_box(CRenderContext& ctx, PHLMONITOR moni
 
 void render_workspace_windows_at_box(CRenderContext& ctx, PHLMONITOR monitor,
                                      PHLWORKSPACE workspace, const Time::steady_tp& time, CBox box,
-                                     float alpha) {
+                                     float alpha, std::span<const PHLWINDOW> windows) {
     if (!monitor || !workspace || box.empty() || !Render::renderer())
         return;
     const auto SOURCE = workspace->m_monitor.lock();
@@ -492,7 +489,7 @@ void render_workspace_windows_at_box(CRenderContext& ctx, PHLMONITOR monitor,
     // Compose the thumbnail from each window's goal geometry instead of rendering
     // the live workspace scene, so layout animations do not make thumbnails flicker.
     const auto DRAW_WINDOWS = [&](bool floating) {
-        for (const auto& window : Desktop::windowState()->windows()) {
+        for (const auto& window : windows) {
             if (!window || !window->mapped() || window->isHidden())
                 continue;
             if (window->m_workspace != workspace)
@@ -642,23 +639,7 @@ bool initializeRenderHooks() {
 void shutdownRenderHooks() {
     releaseHooks();
     removeRenderPasses();
-    g_overviewMonitor.reset();
     g_overviewRenderCallback = {};
-}
-
-void setOverviewMonitor(PHLMONITOR monitor) {
-    g_overviewMonitor = monitor;
-}
-
-PHLMONITOR getOverviewMonitor() {
-    return g_overviewMonitor.lock();
-}
-
-bool overviewActiveForMonitor(PHLMONITOR monitor) {
-    if (!monitor)
-        return false;
-    const auto ACTIVE = g_overviewMonitor.lock();
-    return ACTIVE != nullptr && ACTIVE == monitor && overviewSessionAllowed();
 }
 
 void setOverviewRenderCallback(OverviewRenderCallback callback) {

@@ -5,15 +5,11 @@
 #include <string>
 #include <utility>
 
-#define private   public
-#define protected public
 #include <hyprland/src/config/ConfigManager.hpp>
 #include <hyprland/src/config/ConfigValue.hpp>
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/input/InputManager.hpp>
 #include <hyprland/src/seat/SeatManager.hpp>
-#undef private
-#undef protected
 
 #include <hyprland/src/helpers/Color.hpp>
 #include <xkbcommon/xkbcommon.h>
@@ -136,7 +132,11 @@ bool CCombinedOverview::handleKeyPress(const IKeyboard::SKeyEvent& event) {
 
     switch (ACTION) {
         case EKeyAction::PASS:
-        case EKeyAction::SWALLOW: break;
+        case EKeyAction::SWALLOW:
+            if (KEYSYM == XKB_KEY_Home || KEYSYM == XKB_KEY_End || KEYSYM == XKB_KEY_Left ||
+                KEYSYM == XKB_KEY_Right)
+                editFilter(KEYSYM, "", MODS);
+            break;
         case EKeyAction::TOGGLE_FOCUS:
             if (activeSelection == EActiveSelection::WORKSPACE && !previews.empty())
                 moveSelection(0, 0);
@@ -148,8 +148,15 @@ bool CCombinedOverview::handleKeyPress(const IKeyboard::SKeyEvent& event) {
         case EKeyAction::BRING_REPLACE: activateSelection(true, true); break;
         case EKeyAction::CLOSE: close(false); break;
         case EKeyAction::TOGGLE_FILTER: toggleFilterMode(); break;
-        case EKeyAction::CLEAR_FILTER: setFilterQuery(""); break;
-        case EKeyAction::INSERT_TEXT: setFilterQuery(filterQuery + TEXT); break;
+        case EKeyAction::CLEAR_FILTER:
+            resetFilterBox();
+            setFilterQuery("");
+            damage();
+            break;
+        case EKeyAction::INSERT_TEXT:
+            if (!editFilter(KEYSYM, TEXT, MODS))
+                setFilterQuery(filterQuery + TEXT);
+            break;
         case EKeyAction::LEFT:
         case EKeyAction::RIGHT:
         case EKeyAction::UP:
@@ -157,6 +164,8 @@ bool CCombinedOverview::handleKeyPress(const IKeyboard::SKeyEvent& event) {
         case EKeyAction::WORKSPACE_LEFT:
         case EKeyAction::WORKSPACE_RIGHT:
         case EKeyAction::DELETE_CHARACTER:
+            if (ACTION == EKeyAction::DELETE_CHARACTER)
+                deleteKeysym = KEYSYM;
             startKeyRepeat(KEYBOARD, event.keycode, ACTION);
             runRepeatableAction(ACTION, false);
             break;
@@ -167,16 +176,18 @@ bool CCombinedOverview::handleKeyPress(const IKeyboard::SKeyEvent& event) {
 void CCombinedOverview::runRepeatableAction(EKeyAction action, bool repeated) {
     switch (action) {
         case EKeyAction::LEFT:
-        case EKeyAction::RIGHT: {
-            const int delta = action == EKeyAction::LEFT ? -1 : 1;
-            if (activeSelection == EActiveSelection::WORKSPACE || previews.empty())
+        case EKeyAction::RIGHT:
+        case EKeyAction::UP:
+        case EKeyAction::DOWN: {
+            const bool vertical = action == EKeyAction::UP || action == EKeyAction::DOWN;
+            const int  delta    = action == EKeyAction::LEFT || action == EKeyAction::UP ? -1 : 1;
+            if (vertical == tapeLayout.vertical &&
+                (activeSelection == EActiveSelection::WORKSPACE || previews.empty()))
                 moveWorkspaceSelection(delta, false);
             else
-                moveSelection(delta, 0);
+                moveSelection(vertical ? 0 : delta, vertical ? delta : 0);
             break;
         }
-        case EKeyAction::UP: moveSelection(0, -1); break;
-        case EKeyAction::DOWN: moveSelection(0, 1); break;
         case EKeyAction::WORKSPACE_LEFT: moveWorkspaceSelection(-1); break;
         case EKeyAction::WORKSPACE_RIGHT:
             // Holding the shortcut must not create an endless series of workspaces.
@@ -196,16 +207,17 @@ void CCombinedOverview::runRepeatableAction(EKeyAction action, bool repeated) {
 }
 
 void handleOverviewKey(const IKeyboard::SKeyEvent& event, Event::SCallbackInfo& info) {
-    if (g_pOverview && g_pOverview->isSuspended())
+    const auto view = Overview::controller().active();
+    if (view && view->isSuspended())
         return;
     bool consumed = false;
     if (event.state == WL_KEYBOARD_KEY_STATE_PRESSED) {
         g_consumedKeys.release(event.keycode);
-        consumed = g_pOverview && g_pOverview->handleKeyPress(event);
+        consumed = view && view->handleKeyPress(event);
     } else if (event.state == WL_KEYBOARD_KEY_STATE_RELEASED) {
         const auto PRESSED = g_consumedKeys.release(event.keycode);
-        if (g_pOverview && g_pOverview->repeatingKey == event.keycode)
-            g_pOverview->stopKeyRepeat();
+        if (view && view->repeatingKey == event.keycode)
+            view->stopKeyRepeat();
         consumed = PRESSED.has_value();
     } else
         consumed = g_consumedKeys.held(event.keycode);
@@ -215,34 +227,41 @@ void handleOverviewKey(const IKeyboard::SKeyEvent& event, Event::SCallbackInfo& 
 }
 
 void handleOverviewButton(const IPointer::SButtonEvent& event, Event::SCallbackInfo& info) {
-    if (g_pOverview && g_pOverview->isSuspended()) {
+    if (Overview::controller().active())
+        Overview::controller().routePointer(Input::mgr()->getMouseCoordsInternal());
+    const auto view = Overview::controller().active();
+    if (view && view->isSuspended()) {
         g_consumedButtons.release(event.button);
         return;
     }
     if (event.state != WL_POINTER_BUTTON_STATE_PRESSED) {
-        if (g_pOverview)
-            g_pOverview->pointerRelease(Input::mgr()->getMouseCoordsInternal(), event.button);
+        if (view)
+            view->pointerRelease(Input::mgr()->getMouseCoordsInternal(), event.button);
         if (g_consumedButtons.release(event.button))
             info.cancelled = true;
         return;
     }
 
     g_consumedButtons.release(event.button);
-    if (!g_pOverview)
+    if (!view)
         return;
 
     info.cancelled = true;
     g_consumedButtons.press(event.button);
-    g_pOverview->pointerPress(Input::mgr()->getMouseCoordsInternal(), event.button);
+    view->pointerPress(Input::mgr()->getMouseCoordsInternal(), event.button);
 }
 
 bool handleOverviewAxis(const IPointer::SAxisEvent& event, Event::SCallbackInfo& info) {
-    if (!g_pOverview || g_pOverview->isSuspended())
+    if (!Overview::controller().active())
+        return false;
+    Overview::controller().routePointer(Input::mgr()->getMouseCoordsInternal());
+    const auto view = Overview::controller().active();
+    if (!view || view->isSuspended())
         return false;
     // Wheel steps are in v120 units. Preserve continuous touchpad motion
     // on either axis instead of multiplying every pixel by a wheel step.
     const double pixels   = event.deltaDiscrete ? event.deltaDiscrete / 120.0 * 96.0 : event.delta;
-    const bool   CONSUMED = g_pOverview->handleAxis(pixels);
+    const bool   CONSUMED = view->handleAxis(pixels);
     if (CONSUMED)
         info.cancelled = true;
     return CONSUMED;
