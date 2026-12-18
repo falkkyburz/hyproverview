@@ -117,7 +117,7 @@ class CCombinedOverview {
     void stopKeyRepeat();
     void setFilterQuery(std::string query);
     struct SFilterBox;
-    static constexpr double FILTER_HEIGHT = 42;
+    static constexpr double FILTER_HEIGHT = 32;
     static constexpr double FILTER_MARGIN = 8;
     SP<SFilterBox>          filterBox;
     bool                    filterGrab = false;
