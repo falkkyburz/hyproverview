@@ -36,9 +36,7 @@ Implemented from the [shared review](https://chatgpt.com/share/6b24f3ed-ac74-83e
 1. `WindowGridRuntime::searchableWindowText` indexes display names, addressable
    names and numbered IDs alongside app and title metadata. Workspace and window
    events refresh the index after moves and renames.
-2. Lua `initial_query` seeds each view before the first grid layout. A nonempty
-   seed enables editing unless explicitly overridden.
-3. `only-current-workspace` restricts the grid before applying the preview cap,
+2. `only-current-workspace` restricts the grid before applying the preview cap,
    leaving the tape available. It conflicts with `other-workspaces`.
 
 ### Filter input

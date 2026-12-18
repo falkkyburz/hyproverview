@@ -18,7 +18,6 @@ namespace Hypro {
         bool           startInFilterMode       = false;
         EDefaultAction defaultAction           = EDefaultAction::SELECT;
         bool           onlyCurrentWorkspace    = false;
-        std::string    initialQuery;
 
         bool acceptsWorkspace(bool current) const {
             return current ? includeCurrentWorkspace : !onlyCurrentWorkspace;

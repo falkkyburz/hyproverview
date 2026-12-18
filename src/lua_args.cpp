@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <format>
-#include <glib.h>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -45,13 +44,7 @@ namespace Hypro {
                     return std::unexpected("table keys must be strings");
 
                 const auto FIELD = *KEY;
-                if (FIELD == "initial_query") {
-                    const auto value = rawString(L, -1);
-                    if (!value || !g_utf8_validate(value->data(), value->size(), nullptr) ||
-                        value->find_first_of("\r\n") != std::string_view::npos)
-                        return std::unexpected("initial_query must be a single-line UTF-8 string");
-                    command.options.initialQuery = *value;
-                } else if (FIELD == "only_current_workspace") {
+                if (FIELD == "only_current_workspace") {
                     const auto value = rawBoolean(L, -1);
                     if (!value)
                         return std::unexpected("only_current_workspace must be a boolean");
@@ -103,8 +96,7 @@ namespace Hypro {
             if (command.options.onlyCurrentWorkspace && !command.options.includeCurrentWorkspace)
                 return std::unexpected(
                     "only_current_workspace conflicts with excluding the current workspace");
-            command.options.startInFilterMode =
-                startInFilterMode.value_or(!command.options.initialQuery.empty());
+            command.options.startInFilterMode = startInFilterMode.value_or(false);
             return command;
         }
 

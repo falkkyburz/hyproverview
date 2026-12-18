@@ -26,10 +26,11 @@ commit, plugin commit and results. Do not use real confidential text.
    Verify bindings fire once, custom overrides survive locking, the cursor
     is restored and no filter text appears in plugin logs.
 5. **Search:** Put a terminal on workspace `42` and another on `name:büro`.
-   Open with `{action="open", initial_query="terminal büro"}` and verify only
-   the named workspace matches. Search `terminal studio`, rename `42` to
-   `studio` without closing the overview and check that the result appears.
-   Search `terminal 42` to confirm that the number still matches.
+   Open in filter mode and verify the query starts empty. Type `terminal büro`
+   and verify only the named workspace matches. Search `terminal studio`,
+   rename `42` to `studio` without closing the overview and check that the
+   result appears. Search `terminal 42` to confirm that the number still
+   matches.
 6. **Direct workspace numbers:** Open the overview in navigation mode and
    press `1`–`9`; confirm it switches to that numbered workspace and closes,
    including creating a missing workspace. Confirm digits type a filter instead

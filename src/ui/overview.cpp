@@ -135,11 +135,10 @@ namespace {
 CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
                                      Hypro::SWindowOverviewOptions options_) :
     pMonitor(monitor), options(std::move(options_)) {
-    filterQuery.swap(options.initialQuery);
-    animationStartedAt      = Time::steadyNow();
-    filterMode              = options.startInFilterMode;
-    monitorScope            = Hypro::CMonitorScope(configStringOr(PMONITORSCOPE(), "current"));
-    initialFocusedWindow    = Desktop::focusState()->window();
+    animationStartedAt   = Time::steadyNow();
+    filterMode           = options.startInFilterMode;
+    monitorScope         = Hypro::CMonitorScope(configStringOr(PMONITORSCOPE(), "current"));
+    initialFocusedWindow = Desktop::focusState()->window();
     if (monitorScope.perMonitor() && monitor != Desktop::focusState()->monitor())
         initialFocusedWindow = monitor->m_activeWorkspace ?
             monitor->m_activeWorkspace->getLastFocusedWindow() :

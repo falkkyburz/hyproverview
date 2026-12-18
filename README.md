@@ -108,7 +108,6 @@ the dispatcher (`toggle`, `open`, `close`, `select`, `bring`, `bring-replace`,
 hl.bind("SUPER + F", function()
     hl.plugin.hyproverview.overview({
         action = "open",
-        initial_query = "firefox work",
         only_current_workspace = true,
     })
 end)
@@ -116,9 +115,8 @@ end)
 
 Search matches every space-separated token across window titles, app IDs,
 workspace names and numbered workspace IDs. For example, `firefox work`
-matches Firefox on a workspace named `work`. `initial_query` is a single-line
-UTF-8 string. A nonempty query starts in filter mode unless `filter_mode = false`
-is explicit. Reopening starts fresh.
+matches Firefox on a workspace named `work`. Every overview starts with an
+empty query; `filter_mode = true` starts with the search box focused.
 
 `only_current_workspace = true` limits the grid to the view's active workspace
 and follows workspace changes. In `per-monitor` mode this is local to each

@@ -36,7 +36,6 @@ target_compile_options(hyproverview PRIVATE -Wall -Wextra -Wno-missing-field-ini
 target_link_libraries(hyproverview PRIVATE hyproverview_core)
 
 find_package(Threads REQUIRED)
-pkg_check_modules(glib REQUIRED IMPORTED_TARGET glib-2.0)
 pkg_check_modules(deps REQUIRED IMPORTED_TARGET
     hyprland
     hyprtoolkit>=0.8.0
@@ -52,7 +51,7 @@ pkg_check_modules(deps REQUIRED IMPORTED_TARGET
 
 pkg_search_module(lua REQUIRED IMPORTED_TARGET lua55 lua5.5 lua-5.5 "lua>=5.5")
 
-target_link_libraries(hyproverview PRIVATE rt Threads::Threads PkgConfig::deps PkgConfig::lua PkgConfig::glib)
+target_link_libraries(hyproverview PRIVATE rt Threads::Threads PkgConfig::deps PkgConfig::lua)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -65,7 +64,7 @@ if(BUILD_TESTING)
         add_test(NAME ${TEST_NAME} COMMAND ${TEST_NAME})
     endforeach()
     target_sources(lua_args_test PRIVATE src/lua_args.cpp)
-    target_link_libraries(lua_args_test PRIVATE PkgConfig::lua PkgConfig::glib)
+    target_link_libraries(lua_args_test PRIVATE PkgConfig::lua)
 endif()
 
 install(TARGETS hyproverview)
