@@ -103,6 +103,7 @@ class CCombinedOverview {
     void collectWindows();
     bool inGridScope(const PHLWINDOW& window) const;
     void collectWorkspaces();
+    std::vector<Hypro::SWorkspaceTapeItem> tapeItems() const;
     void rebuildVisiblePreviews();
     void updateTapeLayout();
     void updateGridLayout();
@@ -122,6 +123,9 @@ class CCombinedOverview {
     SP<SFilterBox>          filterBox;
     bool                    filterGrab = false;
     void                    resetFilterBox();
+    void                    resetFilterState();
+    void                    clearCursorOverride();
+    void                    clearDrag();
     uint32_t                deleteKeysym = XKB_KEY_BackSpace;
     double                  drawFilterBox(Render::CRenderContext& ctx, double scale, float alpha);
     bool                    filterPointer(const Vector2D& pos, std::optional<bool> button = {});
@@ -160,7 +164,6 @@ class CCombinedOverview {
     PHLWORKSPACE                          initialFocusedWorkspace;
     PHLWINDOW                             dragWindow;
     PHLWORKSPACE                          pendingWorkspaceSelection;
-    Vector2D                              lastMousePosLocal;
     Vector2D                              pointerPosLocal;
     std::string                           filterQuery;
     int                                   selectedIndex           = -1;
@@ -175,8 +178,6 @@ class CCombinedOverview {
     bool                                  overlayOpaque           = false;
     bool                                  windowsDirty            = true;
     bool                                  workspacesDirty         = true;
-    bool                                  draggingWorkspaceSwitch = false;
-    uint32_t                              pressedButton           = 0;
     bool                                  touchActive             = false;
     bool                                  touchOnTape             = false;
     bool                                  touchStartedOnGrid      = false;

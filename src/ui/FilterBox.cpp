@@ -38,6 +38,11 @@ void CCombinedOverview::resetFilterBox() {
     filterBox.reset();
 }
 
+void CCombinedOverview::resetFilterState() {
+    resetFilterBox();
+    Hypro::discardQuery(filterQuery);
+}
+
 double CCombinedOverview::drawFilterBox(Render::CRenderContext& ctx, double scale, float alpha) {
     const auto&  area     = tapeLayout.gridArea;
     const double maxWidth = std::max(0., std::floor(area.w * .72));

@@ -167,8 +167,7 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
     collectWindows();
     rebuildVisiblePreviews();
 
-    pointerPosLocal   = Input::mgr()->getMouseCoordsInternal() - pMonitor->m_position;
-    lastMousePosLocal = pointerPosLocal;
+    pointerPosLocal = Input::mgr()->getMouseCoordsInternal() - pMonitor->m_position;
     if (initial == "previous") {
         std::vector<uint64_t> ids;
         for (const auto& entry : previews)
@@ -264,11 +263,8 @@ void CCombinedOverview::installChangeHooks() {
 }
 
 CCombinedOverview::~CCombinedOverview() {
-    resetFilterBox();
-    Hypro::discardQuery(filterQuery);
-    if (cursorOverrideSet)
-        Pointer::Cursor::overrideController()->unsetOverride(
-            Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
+    resetFilterState();
+    clearCursorOverride();
 
     stopKeyRepeat();
     if (keyRepeatTimer && EventLoop::mgr())
@@ -464,15 +460,18 @@ void CCombinedOverview::collectWorkspaces() {
     }
 }
 
-void CCombinedOverview::updateTapeLayout() {
-    const auto MONITOR = pMonitor.lock();
-    if (!MONITOR)
-        return;
-
+std::vector<Hypro::SWorkspaceTapeItem> CCombinedOverview::tapeItems() const {
     std::vector<Hypro::SWorkspaceTapeItem> items;
     items.reserve(workspaces.size());
     for (const auto& entry : workspaces)
         items.push_back(entry.item);
+    return items;
+}
+
+void CCombinedOverview::updateTapeLayout() {
+    const auto MONITOR = pMonitor.lock();
+    if (!MONITOR)
+        return;
 
     Hypro::SWorkspaceTapeOptions tapeOptions;
     tapeOptions.marginX = std::max<double>(0.0, static_cast<double>(*PTAPEMARGIN()));
@@ -480,8 +479,8 @@ void CCombinedOverview::updateTapeLayout() {
     tapeOptions.height  = std::max<double>(1.0, static_cast<double>(*PTAPEHEIGHT()));
 
     const auto edge = Hypro::tapeEdge(configStringOr(PTAPEPOSITION(), "top"));
-    tapeLayout = Hypro::layoutMonitorTape(std::move(items), {MONITOR->m_size.x, MONITOR->m_size.y},
-                                          edge, tapeOptions, tapeScroll);
+    tapeLayout = Hypro::layoutMonitorTape(tapeItems(), {MONITOR->m_size.x, MONITOR->m_size.y}, edge,
+                                          tapeOptions, tapeScroll);
     tapeScroll = tapeLayout.scrollOffset;
 }
 
@@ -530,9 +529,8 @@ void CCombinedOverview::selectAt(const Vector2D& globalPos) {
     if (closing || !pMonitor)
         return;
 
-    const auto LOCAL  = globalPos - pMonitor->m_position;
-    pointerPosLocal   = LOCAL;
-    lastMousePosLocal = LOCAL;
+    const auto LOCAL = globalPos - pMonitor->m_position;
+    pointerPosLocal  = LOCAL;
 
     if (const auto TAPE_INDEX = hoveredWorkspaceIndex(); TAPE_INDEX >= 0) {
         selectWorkspace(TAPE_INDEX, true);
@@ -555,10 +553,8 @@ void CCombinedOverview::pointerPress(const Vector2D& globalPos, uint32_t button)
     if (closing || !pMonitor)
         return;
 
-    const auto LOCAL  = globalPos - pMonitor->m_position;
-    pointerPosLocal   = LOCAL;
-    lastMousePosLocal = LOCAL;
-    pressedButton     = button;
+    const auto LOCAL = globalPos - pMonitor->m_position;
+    pointerPosLocal  = LOCAL;
 
     if (button == BTN_RIGHT) {
         close(false);
@@ -593,9 +589,8 @@ void CCombinedOverview::pointerRelease(const Vector2D& globalPos, uint32_t butto
     if (closing || !pMonitor || button != BTN_LEFT)
         return;
 
-    const auto LOCAL  = globalPos - pMonitor->m_position;
-    pointerPosLocal   = LOCAL;
-    lastMousePosLocal = LOCAL;
+    const auto LOCAL = globalPos - pMonitor->m_position;
+    pointerPosLocal  = LOCAL;
 
     if (filterGrab) {
         filterPointer(LOCAL, false);
@@ -605,32 +600,22 @@ void CCombinedOverview::pointerRelease(const Vector2D& globalPos, uint32_t butto
         return;
 
     if (!pMonitor->logicalBox().containsPoint(globalPos)) {
-        drag.cancel();
-        dragWindow.reset();
-        dropWorkspace = -1;
+        clearDrag();
         damage();
         Overview::controller().routePointer(globalPos);
         return;
     }
 
     if (drag.dragging()) {
-        std::vector<Hypro::SWorkspaceTapeItem> items;
-        items.reserve(workspaces.size());
-        for (const auto& entry : workspaces)
-            items.push_back(entry.item);
-
-        const auto TARGET = drag.targetAt({LOCAL.x, LOCAL.y}, tapeLayout, items);
+        const auto TARGET = drag.targetAt({LOCAL.x, LOCAL.y}, tapeLayout, tapeItems());
         applyDropTarget(TARGET);
-        drag.cancel();
-        dragWindow.reset();
-        dropWorkspace = -1;
+        clearDrag();
         damage();
         return;
     }
 
     const int INDEX = drag.windowIndex();
-    drag.cancel();
-    dragWindow.reset();
+    clearDrag();
     if (INDEX >= 0 && INDEX < (int)previews.size()) {
         activeSelection = EActiveSelection::WINDOW;
         selectedIndex   = INDEX;
@@ -642,9 +627,8 @@ void CCombinedOverview::pointerMove(const Vector2D& globalPos) {
     if (closing || !pMonitor || touchActive)
         return;
 
-    const auto LOCAL  = globalPos - pMonitor->m_position;
-    pointerPosLocal   = LOCAL;
-    lastMousePosLocal = LOCAL;
+    const auto LOCAL = globalPos - pMonitor->m_position;
+    pointerPosLocal  = LOCAL;
 
     if (!drag.active() && filterPointer(LOCAL))
         return;
@@ -710,7 +694,6 @@ void CCombinedOverview::touchDown(const Vector2D& globalPos, int32_t touchID) {
     touchStartLocal    = LOCAL;
     touchStartScroll   = tapeScroll;
     pointerPosLocal    = LOCAL;
-    lastMousePosLocal  = LOCAL;
 
     if (filterPointer(LOCAL, true))
         return;
@@ -741,9 +724,8 @@ void CCombinedOverview::touchMove(const Vector2D& globalPos, int32_t touchID) {
     if (!touchActive || !pMonitor || (touchID != activeTouchID && activeTouchID >= 0))
         return;
 
-    const auto LOCAL  = globalPos - pMonitor->m_position;
-    pointerPosLocal   = LOCAL;
-    lastMousePosLocal = LOCAL;
+    const auto LOCAL = globalPos - pMonitor->m_position;
+    pointerPosLocal  = LOCAL;
 
     if (filterGrab) {
         filterPointer(LOCAL);
@@ -812,22 +794,15 @@ void CCombinedOverview::touchUp() {
 
     if (drag.active()) {
         if (drag.dragging()) {
-            std::vector<Hypro::SWorkspaceTapeItem> items;
-            items.reserve(workspaces.size());
-            for (const auto& entry : workspaces)
-                items.push_back(entry.item);
-            const auto TARGET = drag.targetAt({LOCAL.x, LOCAL.y}, tapeLayout, items);
+            const auto TARGET = drag.targetAt({LOCAL.x, LOCAL.y}, tapeLayout, tapeItems());
             applyDropTarget(TARGET);
-            drag.cancel();
-            dragWindow.reset();
-            dropWorkspace = -1;
+            clearDrag();
             damage();
             return;
         }
 
         const int INDEX = drag.windowIndex();
-        drag.cancel();
-        dragWindow.reset();
+        clearDrag();
         if (INDEX >= 0 && INDEX < (int)previews.size()) {
             activeSelection = EActiveSelection::WINDOW;
             selectedIndex   = INDEX;
@@ -847,16 +822,12 @@ void CCombinedOverview::touchUp() {
 void CCombinedOverview::touchCancel() {
     if (touchActive && filterGrab)
         filterPointer(pointerPosLocal, false);
-    if (drag.active()) {
-        drag.cancel();
-        dragWindow.reset();
-    }
+    clearDrag();
     touchActive        = false;
     touchOnTape        = false;
     touchStartedOnGrid = false;
     touchScrollingTape = false;
     activeTouchID      = -1;
-    dropWorkspace      = -1;
     damage();
 }
 
@@ -1253,23 +1224,29 @@ void CCombinedOverview::close(bool focusSelection, bool bringSelection,
     }
 }
 
+void CCombinedOverview::clearDrag() {
+    drag.cancel();
+    dragWindow.reset();
+    dropWorkspace = -1;
+}
+
+void CCombinedOverview::clearCursorOverride() {
+    if (!cursorOverrideSet)
+        return;
+    Pointer::Cursor::overrideController()->unsetOverride(Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
+    cursorOverrideSet = false;
+}
+
 void CCombinedOverview::beginClose() {
     stopKeyRepeat();
-    if (cursorOverrideSet) {
-        Pointer::Cursor::overrideController()->unsetOverride(
-            Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
-        cursorOverrideSet = false;
-    }
+    clearCursorOverride();
 
-    resetFilterBox();
-    Hypro::discardQuery(filterQuery);
+    resetFilterState();
     filterMode = false;
     labels.clear();
     closing            = true;
     animationStartedAt = Time::steadyNow();
-    drag.cancel();
-    dragWindow.reset();
-    dropWorkspace = -1;
+    clearDrag();
 
     damage();
 }
@@ -1357,11 +1334,7 @@ void CCombinedOverview::refreshOverlaySuspension() {
         if (SUSPENDED) {
             stopKeyRepeat();
             resetFilterBox();
-            if (cursorOverrideSet) {
-                Pointer::Cursor::overrideController()->unsetOverride(
-                    Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
-                cursorOverrideSet = false;
-            }
+            clearCursorOverride();
         } else if (this == Overview::controller().active().get() && !closing && pMonitor) {
             Pointer::Cursor::overrideController()->setOverride(
                 "left_ptr", Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);

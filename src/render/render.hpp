@@ -1,6 +1,5 @@
 #pragma once
 
-#include <functional>
 #include <optional>
 #include <span>
 
@@ -18,11 +17,6 @@ void render_window_at_box(Render::CRenderContext& ctx, PHLWINDOW window, PHLMONI
                           const Time::steady_tp& time, CBox box, float alpha = 1.F,
                           std::optional<CBox> clipPx = std::nullopt);
 
-// Render a workspace's contents scaled into a monitor-local box (relative to (0, 0)).
-// The workspace is temporarily activated/visible while the original renderWorkspace runs,
-// then the previous monitor workspace and visibility state are restored.
-void render_workspace_at_box(Render::CRenderContext& ctx, PHLMONITOR monitor,
-                             PHLWORKSPACE workspace, const Time::steady_tp& time, CBox box);
 // Renders the monitor's wallpaper/background layers without workspace windows.
 void render_monitor_background(Render::CRenderContext& ctx, PHLMONITOR monitor,
                                const Time::steady_tp& time, PHLWORKSPACE workspace = nullptr);
@@ -36,17 +30,9 @@ void render_workspace_windows_at_box(Render::CRenderContext& ctx, PHLMONITOR mon
 bool initializeRenderHooks();
 void shutdownRenderHooks();
 
-// Used by the renderWorkspace/shouldRenderWindow/isSolitaryBlocked hooks.
+// True while the overview is active (used by the render hooks).
 bool overviewActive();
 bool overviewActiveForMonitor(PHLMONITOR monitor);
-
-// Optional callback used by the renderWorkspace hook to draw the combined overview in
-// place of the normal monitor workspace. When unset (or for another monitor) the hook
-// passes through to the original renderWorkspace.
-using OverviewRenderCallback =
-    std::function<void(Render::CRenderContext& ctx, PHLMONITOR monitor, PHLWORKSPACE workspace,
-                       const Time::steady_tp& time, const CBox& geometry)>;
-void setOverviewRenderCallback(OverviewRenderCallback callback);
 
 // Draw Hyprland's debug overlay after the overview so it stays in front when enabled.
 void render_debug_overlay_after_overview(Render::CRenderContext& ctx);

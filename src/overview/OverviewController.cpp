@@ -54,10 +54,7 @@ namespace Overview {
             m_active->stopKeyRepeat();
             m_active->resetFilterBox();
             m_active->damage();
-            if (m_active->cursorOverrideSet)
-                Pointer::Cursor::overrideController()->unsetOverride(
-                    Pointer::Cursor::CURSOR_OVERRIDE_UNKNOWN);
-            m_active->cursorOverrideSet = false;
+            m_active->clearCursorOverride();
         }
         m_active = view;
         if (!view->isSuspended()) {

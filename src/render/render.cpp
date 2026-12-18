@@ -7,7 +7,6 @@
 #include <utility>
 
 #include <hyprland/src/Compositor.hpp>
-#include <hyprland/src/animation/WorkspaceAnimationController.hpp>
 #include <hyprland/src/config/ConfigValue.hpp>
 #include <hyprland/src/debug/Overlay.hpp>
 #include <hyprland/src/debug/log/Logger.hpp>
@@ -47,9 +46,6 @@ using namespace Render;
 namespace {
     constexpr const char* RENDER_CONTEXT_PASS_NAME = "HyproRenderContextPassElement";
 
-    using render_workspace_t = void (*)(void* thisptr, CRenderContext& ctx, PHLMONITOR pMonitor,
-                                        PHLWORKSPACE pWorkspace, const Time::steady_tp& now,
-                                        const CBox& geometry);
     using render_window_t    = void (*)(void* thisptr, CRenderContext& ctx, PHLWINDOW pWindow,
                                         PHLMONITOR                       pMonitor,
                                         const SWindowRenderPresentation& presentation,
@@ -65,10 +61,9 @@ namespace {
                                       const Config::CGradientValueData& grad1,
                                       const Config::CGradientValueData& grad2, float lerp,
                                       Render::GL::CHyprOpenGLImpl::SBorderRenderData data);
-    using blur_optimizations_t   = bool (*)(void* thisptr, CRenderContext& ctx, PHLLS pLayer,
-                                            PHLWINDOW pWindow);
-    using should_render_window_t = bool (*)(void* thisptr, PHLWINDOW pWindow, PHLMONITOR pMonitor);
-    using is_solitary_blocked_t  = uint32_t (*)(void* thisptr, bool full);
+    using blur_optimizations_t        = bool (*)(void* thisptr, CRenderContext& ctx, PHLLS pLayer,
+                                                 PHLWINDOW pWindow);
+    using is_solitary_blocked_t       = uint32_t (*)(void* thisptr, bool full);
     using render_monitor_background_t = void (*)(void* thisptr, CRenderContext& ctx,
                                                  PHLMONITOR monitor, const Time::steady_tp& time,
                                                  PHLWORKSPACE workspace, eSceneMode mode);
@@ -81,21 +76,16 @@ namespace {
     using surface_opaque_region_t = CRegion (*)(void* thisptr, CRenderContext& ctx);
     using debug_overlay_draw_t    = void (*)(void* thisptr, CRenderContext& ctx);
 
-    CFunctionHook*         g_renderWorkspaceHook     = nullptr;
-    CFunctionHook*         g_renderTextureHook       = nullptr;
-    CFunctionHook*         g_renderBorderHook        = nullptr;
-    CFunctionHook*         g_renderBorder2Hook       = nullptr;
-    CFunctionHook*         g_blurOptimizationsHook   = nullptr;
-    CFunctionHook*         g_shouldRenderWindowHook  = nullptr;
-    CFunctionHook*         g_isSolitaryBlockedHook   = nullptr;
-    CFunctionHook*         g_damageSurfaceHook       = nullptr;
-    CFunctionHook*         g_surfaceOpaqueRegionHook = nullptr;
-    CFunctionHook*         g_debugOverlayDrawHook    = nullptr;
-    void*                  g_renderWindow            = nullptr;
-    bool                   g_hooksInitialized        = false;
-
-    OverviewRenderCallback g_overviewRenderCallback;
-    PHLWORKSPACE           g_workspaceRenderFilter;
+    CFunctionHook* g_renderTextureHook       = nullptr;
+    CFunctionHook* g_renderBorderHook        = nullptr;
+    CFunctionHook* g_renderBorder2Hook       = nullptr;
+    CFunctionHook* g_blurOptimizationsHook   = nullptr;
+    CFunctionHook* g_isSolitaryBlockedHook   = nullptr;
+    CFunctionHook* g_damageSurfaceHook       = nullptr;
+    CFunctionHook* g_surfaceOpaqueRegionHook = nullptr;
+    CFunctionHook* g_debugOverlayDrawHook    = nullptr;
+    void*          g_renderWindow            = nullptr;
+    bool           g_hooksInitialized        = false;
 
     // Set by the context marker pass element around scaled overview content.
     bool                g_overviewScaledRender = false;
@@ -246,32 +236,6 @@ namespace {
                                                                            pWindow);
     }
 
-    void hookRenderWorkspace(void* thisptr, CRenderContext& ctx, PHLMONITOR monitor,
-                             PHLWORKSPACE workspace, const Time::steady_tp& now,
-                             const CBox& geometry) {
-        if (overviewActiveForMonitor(monitor) && g_overviewRenderCallback) {
-            g_overviewRenderCallback(ctx, monitor, workspace, now, geometry);
-            return;
-        }
-        ((render_workspace_t)g_renderWorkspaceHook->m_original)(thisptr, ctx, monitor, workspace,
-                                                                now, geometry);
-    }
-
-    bool hookShouldRenderWindow(void* thisptr, PHLWINDOW window, PHLMONITOR monitor) {
-        const bool ORIGINAL = ((should_render_window_t)g_shouldRenderWindowHook->m_original)(
-            thisptr, window, monitor);
-        if (!overviewActiveForMonitor(monitor) || !window)
-            return ORIGINAL;
-
-        if (g_workspaceRenderFilter != nullptr) {
-            const bool PINNED = sc<bool>(window->m_state & Desktop::View::WINDOW_STATE_PINNED);
-            if (!PINNED && window->m_workspace != g_workspaceRenderFilter)
-                return false;
-        }
-
-        return ORIGINAL;
-    }
-
     // A solitary client enables direct scanout and skips renderWorkspace, so never report
     // the overview monitor as solitary-blocked while it is active.
     uint32_t hookIsSolitaryBlocked(void* thisptr, bool full) {
@@ -329,12 +293,10 @@ namespace {
     }
 
     void releaseHooks() {
-        releaseHook(g_renderWorkspaceHook);
         releaseHook(g_renderTextureHook);
         releaseHook(g_renderBorderHook);
         releaseHook(g_renderBorder2Hook);
         releaseHook(g_blurOptimizationsHook);
-        releaseHook(g_shouldRenderWindowHook);
         releaseHook(g_isSolitaryBlockedHook);
         releaseHook(g_damageSurfaceHook);
         releaseHook(g_surfaceOpaqueRegionHook);
@@ -343,8 +305,7 @@ namespace {
         g_hooksInitialized     = false;
         g_overviewScaledRender = false;
         g_overviewScaledClip.reset();
-        g_overviewScaledAlpha   = 1.F;
-        g_workspaceRenderFilter = nullptr;
+        g_overviewScaledAlpha = 1.F;
     }
 
     void* resolveSymbol(const std::string& signature) {
@@ -443,58 +404,6 @@ void render_window_at_box(CRenderContext& ctx, PHLWINDOW window, PHLMONITOR moni
                                   makeUnique<CRendererHintsPassElement>(
                                       CRendererHintsPassElement::SData{SRenderModifData{}}));
     addOverviewRenderContext(ctx, false);
-}
-
-void render_workspace_at_box(CRenderContext& ctx, PHLMONITOR monitor, PHLWORKSPACE workspace,
-                             const Time::steady_tp& time, CBox box) {
-    if (!monitor || box.empty() || !g_renderWorkspaceHook || !g_renderWorkspaceHook->m_original ||
-        !Render::renderer())
-        return;
-
-    // A stale slot can name a workspace another monitor now owns; swapping it in here
-    // would rewrite that monitor's live workspace state.
-    if (workspace != nullptr && workspace->m_monitor != monitor)
-        workspace = nullptr;
-
-    if (monitor->m_transformedSize.x <= 0)
-        return;
-
-    // renderWorkspace derives scale = box.w / transformedSize and translate = box.pos,
-    // applying translate before scale, so pre-divide the position by the scale.
-    const float WS_SCALE = box.w / monitor->m_transformedSize.x;
-    if (WS_SCALE <= 0.F)
-        return;
-    CBox               renderBox = {box.pos() / WS_SCALE, box.size()};
-
-    const PHLWORKSPACE previousActive = monitor->m_activeWorkspace;
-    const PHLWORKSPACE previousFilter = g_workspaceRenderFilter;
-    bool               madeVisible    = false;
-
-    if (workspace != nullptr) {
-        monitor->m_activeWorkspace = workspace;
-        g_workspaceRenderFilter    = workspace;
-        if (!workspace->visible()) {
-            Animation::Workspace::startAnimation(workspace, Animation::Workspace::ANIMATION_TYPE_IN,
-                                                 false, true);
-            workspace->setVisible(true);
-            madeVisible = true;
-        }
-    }
-
-    addOverviewRenderContext(ctx, true);
-    ((render_workspace_t)g_renderWorkspaceHook->m_original)(Render::renderer().get(), ctx, monitor,
-                                                            workspace, time, renderBox);
-    addOverviewRenderContext(ctx, false);
-
-    g_workspaceRenderFilter = previousFilter;
-    if (workspace != nullptr) {
-        if (madeVisible) {
-            Animation::Workspace::startAnimation(
-                workspace, Animation::Workspace::ANIMATION_TYPE_OUT, false, true);
-            workspace->setVisible(false);
-        }
-        monitor->m_activeWorkspace = previousActive;
-    }
 }
 
 static void render_monitor_wallpaper_at_box(CRenderContext& ctx, PHLMONITOR monitor,
@@ -668,18 +577,6 @@ bool initializeRenderHooks() {
         return false;
     }
 
-    // renderWorkspace is overloaded; hook the monitor/geometry variant.
-    const bool OK_WS = hookSymbol(
-        "renderWorkspace",
-        "_ZN6Render13IHyprRenderer15renderWorkspaceERNS_14CRenderContextEN9Hyprutils6Memory14CSha"
-        "redPointerIN7Monitor8CMonitorEEENS5_IN9Workspace12CHLWorkspaceEEERKNSt6chrono10time_poin"
-        "tINSC_3_V212steady_clockENSC_8durationIlSt5ratioILl1ELl1000000000EEEEEERKNS3_4Math4CBoxE",
-        (void*)&hookRenderWorkspace, g_renderWorkspaceHook);
-    if (!OK_WS) {
-        releaseHooks();
-        return false;
-    }
-
     // Specific renderTexture overload taking STextureRenderData.
     if (!hookSymbol("renderTexture",
                     "_ZN6Render2GL15CHyprOpenGLImpl13renderTextureERNS_"
@@ -717,15 +614,6 @@ bool initializeRenderHooks() {
         return false;
     }
 
-    if (!hookSymbol("shouldRenderWindow",
-                    "_ZN6Render13IHyprRenderer18shouldRenderWindowEN9Hyprutils6Memory14CSharedPoint"
-                    "erIN7Desktop"
-                    "4View7CWindowEEENS3_IN7Monitor8CMonitorEEE",
-                    (void*)&hookShouldRenderWindow, g_shouldRenderWindowHook)) {
-        releaseHooks();
-        return false;
-    }
-
     if (!hookSymbol("isSolitaryBlocked", "_ZN7Monitor8CMonitor17isSolitaryBlockedEb",
                     (void*)&hookIsSolitaryBlocked, g_isSolitaryBlockedHook)) {
         releaseHooks();
@@ -758,19 +646,13 @@ bool initializeRenderHooks() {
     g_hooksInitialized     = true;
     g_overviewScaledRender = false;
     g_overviewScaledClip.reset();
-    g_overviewScaledAlpha   = 1.F;
-    g_workspaceRenderFilter = nullptr;
+    g_overviewScaledAlpha = 1.F;
     return true;
 }
 
 void shutdownRenderHooks() {
     releaseHooks();
     removeRenderPasses();
-    g_overviewRenderCallback = {};
-}
-
-void setOverviewRenderCallback(OverviewRenderCallback callback) {
-    g_overviewRenderCallback = std::move(callback);
 }
 
 void render_debug_overlay_after_overview(CRenderContext& ctx) {
