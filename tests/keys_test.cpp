@@ -194,8 +194,15 @@ static void testNavigationKeys() {
            "tape_left did not select the previous workspace");
     expect(nav(XKB_KEY_period, 0) == EKeyAction::WORKSPACE_RIGHT,
            "tape_right did not select the next workspace");
-    expect(nav(XKB_KEY_comma, Hypro::MOD_SHIFT) == EKeyAction::PASS,
-           "shift+comma was captured by a plain tape binding");
+    expect(nav(XKB_KEY_comma, Hypro::MOD_SHIFT) == EKeyAction::SWALLOW,
+           "shift+comma must neither navigate nor reach a client");
+    expect(nav(XKB_KEY_x, 0) == EKeyAction::SWALLOW &&
+               nav(XKB_KEY_X, Hypro::MOD_SHIFT) == EKeyAction::SWALLOW &&
+               nav(XKB_KEY_BackSpace, 0) == EKeyAction::SWALLOW,
+           "unbound typing escaped navigation mode");
+    expect(nav(XKB_KEY_Shift_L, 0) == EKeyAction::PASS &&
+               nav(XKB_KEY_x, Hypro::MOD_ALT) == EKeyAction::PASS,
+           "modifier or global shortcut blocked in navigation mode");
     expect(nav(XKB_KEY_h, Hypro::MOD_SUPER) == EKeyAction::PASS,
            "super+h was captured by a plain binding");
     expect(nav(XKB_KEY_Tab, 0) == EKeyAction::TOGGLE_FOCUS, "tab did not toggle focus");
@@ -205,18 +212,18 @@ static void testNavigationKeys() {
     auto custom                                             = configuredKeys();
     custom[static_cast<std::size_t>(EKeySet::TOGGLE_FOCUS)] = "ctrl+t";
     const auto remapped = Hypro::compileKeyBindings(Hypro::resolveKeySpecs({}, custom, ""));
-    expect(Hypro::classifyKey(remapped, false, {XKB_KEY_Tab, 0}, false) == EKeyAction::PASS,
-           "remapping focus left Tab bound");
+    expect(Hypro::classifyKey(remapped, false, {XKB_KEY_Tab, 0}, false) == EKeyAction::SWALLOW,
+           "remapped Tab must not reach the client");
     expect(Hypro::classifyKey(remapped, true, {XKB_KEY_t, Hypro::MOD_CTRL}, false) ==
                EKeyAction::TOGGLE_FOCUS,
            "custom focus chord failed in filter mode");
-    expect(nav(XKB_KEY_c, Hypro::MOD_CTRL) == EKeyAction::PASS,
-           "unbound navigation key was captured");
+    expect(nav(XKB_KEY_c, Hypro::MOD_CTRL) == EKeyAction::SWALLOW,
+           "Ctrl+C escaped to the client");
 
     // Filter-navigation sets do not apply in normal navigation mode.
     expect(nav(XKB_KEY_Left, 0) == EKeyAction::LEFT,
            "normal navigation binding did not fire in navigation mode");
-    expect(nav(XKB_KEY_p, Hypro::MOD_CTRL) == EKeyAction::PASS,
+    expect(nav(XKB_KEY_p, Hypro::MOD_CTRL) == EKeyAction::SWALLOW,
            "filter navigation binding fired in navigation mode");
     expect(nav(XKB_KEY_w, Hypro::MOD_SUPER) == EKeyAction::PASS,
            "filter navigation binding fired in navigation mode");

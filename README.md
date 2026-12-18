@@ -92,6 +92,8 @@ See [compositor integration tests](tests/integration.md) for runtime checks.
 
 ```lua
 hl.bind("SUPER + Tab", function() hl.plugin.hyproverview.overview("toggle") end)
+-- Open ready to type, without pressing / first:
+hl.bind("SUPER + Space", function() hl.plugin.hyproverview.overview("toggle filter") end)
 hl.bind("SUPER + SHIFT + Tab", function() hl.plugin.hyproverview.overview("toggle other-workspaces") end)
 hl.bind("SUPER + Return", function() hl.plugin.hyproverview.overview("select") end)
 hl.bind("SUPER + SHIFT + Return", function() hl.plugin.hyproverview.overview("bring") end)
@@ -154,7 +156,9 @@ Every input mode works on its own and in combination:
   to that workspace; pressing it on the `+` placeholder creates a workspace.
 - `Return`/`space`/`g`/`f` focus the selected window; `b` brings it to the
   current workspace; `Shift+b` replaces the initial window.
-- `/` enters/leaves filter mode. Type to filter, use `Backspace` to edit and
+- The default overview starts in navigation mode. Unbound typing is ignored;
+  unbound Alt/Super shortcuts and modifier keys pass through to Hyprland.
+  `/` enters/leaves filter mode. Type to filter, use `Backspace` to edit and
   `Ctrl+u` to clear. Arrow keys navigate the results; plain WASD types text.
   In the embedded textbox, click to place the caret, use `Home`/`End` to move
   it, or use `Shift+Left`/`Shift+Right` to select text. `Delete` removes the

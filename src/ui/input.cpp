@@ -106,12 +106,11 @@ static SP<IKeyboard> keyboardForKeyEvent(const IKeyboard::SKeyEvent& event) {
 
 bool CCombinedOverview::handleKeyPress(const IKeyboard::SKeyEvent& event) {
     stopKeyRepeat();
-    if (closing)
-        return false;
-
     const auto KEYBOARD = keyboardForKeyEvent(event);
-    if (!KEYBOARD || !KEYBOARD->m_xkbState)
-        return false;
+    if (!KEYBOARD || !KEYBOARD->m_xkbState) {
+        g_consumedKeys.press(event.keycode, EKeyAction::SWALLOW);
+        return true;
+    }
 
     if (!keyBindings || keyBindingsGeneration != g_keyOverrides.generation()) {
         keyBindings           = activeKeyBindings();
@@ -128,6 +127,10 @@ bool CCombinedOverview::handleKeyPress(const IKeyboard::SKeyEvent& event) {
     if (ACTION == EKeyAction::PASS)
         return false;
 
+    if (closing) {
+        g_consumedKeys.press(event.keycode, EKeyAction::SWALLOW);
+        return true;
+    }
     g_consumedKeys.press(event.keycode, ACTION);
 
     switch (ACTION) {
