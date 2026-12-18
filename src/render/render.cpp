@@ -11,6 +11,7 @@
 #include <hyprland/src/debug/Overlay.hpp>
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/desktop/DesktopTypes.hpp>
+#include <hyprland/src/desktop/view/LayerSurface.hpp>
 #include <hyprland/src/desktop/view/WLSurface.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/protocols/core/Compositor.hpp>
@@ -32,6 +33,7 @@
 #include <hyprland/src/render/pass/SurfacePassElement.hpp>
 #include <hyprland/src/render/pass/TexPassElement.hpp>
 #include <hyprland/src/workspace/HLWorkspace.hpp>
+#include <hyprland/protocols/wlr-layer-shell-unstable-v1.hpp>
 #include <hyprutils/math/Box.hpp>
 #include <hyprutils/math/Vector2D.hpp>
 
@@ -406,31 +408,116 @@ void render_window_at_box(CRenderContext& ctx, PHLWINDOW window, PHLMONITOR moni
     addOverviewRenderContext(ctx, false);
 }
 
+static void render_monitor_wallpaper_at_box(CRenderContext& ctx, PHLMONITOR monitor,
+                                            const CBox& box, float alpha) {
+    if (!monitor || box.empty())
+        return;
+
+    for (const auto& ref : monitor->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND]) {
+        const auto LAYER = ref.lock();
+        if (!LAYER || !LAYER->mapped())
+            continue;
+        const auto SURFACE = LAYER->wlSurface();
+        if (!SURFACE)
+            continue;
+        const auto RESOURCE = SURFACE->resource();
+        if (!RESOURCE || !RESOURCE->m_current.texture)
+            continue;
+
+        CTexPassElement::SRenderData data;
+        data.tex     = RESOURCE->m_current.texture;
+        data.box     = box;
+        data.clipBox = box;
+        data.a       = alpha;
+        IHyprRenderer::addPassElement(ctx, makeUnique<CTexPassElement>(std::move(data)));
+    }
+}
+
+// Draw monitor shell layers (bars, docks) scaled into a workspace thumbnail. Layer
+// surfaces belong to the monitor rather than the workspace, so every thumbnail of a
+// workspace on that monitor shows the monitor's current bar contents.
+static void render_monitor_layers_at_box(CRenderContext& ctx, PHLMONITOR monitor, const CBox& box,
+                                         float alpha, uint32_t layerIndex) {
+    if (!monitor || box.empty() || monitor->m_size.x <= 1.0 || monitor->m_size.y <= 1.0 ||
+        layerIndex >= monitor->m_layerSurfaceLayers.size())
+        return;
+
+    for (const auto& ref : monitor->m_layerSurfaceLayers[layerIndex]) {
+        const auto LAYER = ref.lock();
+        if (!LAYER || !LAYER->mapped() || (LAYER->m_flags & Desktop::View::LAYER_FLAG_DEAD))
+            continue;
+        const auto SURFACE = LAYER->wlSurface();
+        if (!SURFACE)
+            continue;
+        const auto RESOURCE = SURFACE->resource();
+        if (!RESOURCE || !RESOURCE->m_current.texture)
+            continue;
+
+        const CBox& GEOMETRY = LAYER->m_geometry;
+        if (GEOMETRY.w <= 1.0 || GEOMETRY.h <= 1.0)
+            continue;
+
+        const double NX = (GEOMETRY.x - monitor->m_position.x) / monitor->m_size.x;
+        const double NY = (GEOMETRY.y - monitor->m_position.y) / monitor->m_size.y;
+        const double NW = GEOMETRY.w / monitor->m_size.x;
+        const double NH = GEOMETRY.h / monitor->m_size.y;
+        if (NX + NW <= 0.0 || NY + NH <= 0.0 || NX >= 1.0 || NY >= 1.0)
+            continue;
+
+        const CBox LAYER_BOX{
+            box.x + NX * box.w,
+            box.y + NY * box.h,
+            NW * box.w,
+            NH * box.h,
+        };
+        if (LAYER_BOX.w <= 0 || LAYER_BOX.h <= 0)
+            continue;
+
+        CTexPassElement::SRenderData data;
+        data.tex     = RESOURCE->m_current.texture;
+        data.box     = LAYER_BOX;
+        data.clipBox = box;
+        data.a       = alpha * LAYER->alpha().getTotal();
+        IHyprRenderer::addPassElement(ctx, makeUnique<CTexPassElement>(std::move(data)));
+    }
+}
+
 void render_workspace_at_box(CRenderContext& ctx, PHLWORKSPACE workspace,
                              const Time::steady_tp& time, CBox box, float alpha) {
     if (!workspace || box.empty() || !g_renderWorkspaceScene || !Render::renderer())
         return;
     const auto SOURCE = workspace->m_monitor.lock();
-    if (!SOURCE || SOURCE->m_transformedSize.x <= 1.0 || SOURCE->m_transformedSize.y <= 1.0)
+    if (!SOURCE || SOURCE->m_size.x <= 1.0 || SOURCE->m_size.y <= 1.0 ||
+        SOURCE->m_transformedSize.x <= 1.0 || SOURCE->m_transformedSize.y <= 1.0)
         return;
 
-    // Fit the workspace owner's physical viewport into the destination pixel tile.
-    const double SCALE =
-        std::min(box.w / SOURCE->m_transformedSize.x, box.h / SOURCE->m_transformedSize.y);
-    if (SCALE <= 0.0)
+    // Fit the workspace owner's viewport into the destination pixel tile.
+    const double scaleLogical = std::min(box.w / SOURCE->m_size.x, box.h / SOURCE->m_size.y);
+    if (scaleLogical <= 0.0)
         return;
-    const auto     SIZE      = SOURCE->m_transformedSize * SCALE;
-    const CBox     FITTED    = {box.pos() + (box.size() - SIZE) / 2.0, SIZE};
-    const Vector2D TRANSLATE = FITTED.pos() / SCALE;
+    const auto size = SOURCE->m_size * scaleLogical;
+    box             = CBox{box.pos() + (box.size() - size) / 2.0, size};
 
-    // Keep thumbnails isolated: no live blur, dim-around, or surface feedback.
-    const bool PREVIOUS_SNAPSHOT = std::exchange(ctx.m_renderingSnapshot, true);
-    addOverviewRenderContext(ctx, true, box.copy().round(), alpha);
-    ((render_all_clients_t)g_renderWorkspaceScene)(Render::renderer().get(), ctx, SOURCE, workspace,
-                                                   time, eSceneMode::WORKSPACE_WITH_SHELL,
-                                                   TRANSLATE, static_cast<float>(SCALE));
-    addOverviewRenderContext(ctx, false);
-    ctx.m_renderingSnapshot = PREVIOUS_SNAPSHOT;
+    render_monitor_wallpaper_at_box(ctx, SOURCE, box, alpha);
+    render_monitor_layers_at_box(ctx, SOURCE, box, alpha, ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM);
+
+    // Render workspace windows through Hyprland's scene selection and presentation,
+    // without the shell scene pass (its full-monitor clear would erase the overview).
+    const double SCALE = box.w / SOURCE->m_transformedSize.x;
+    if (SCALE > 0.0) {
+        const Vector2D TRANSLATE = box.pos() / SCALE;
+
+        // Keep thumbnails isolated: no live blur, dim-around, or surface feedback.
+        const bool PREVIOUS_SNAPSHOT = std::exchange(ctx.m_renderingSnapshot, true);
+        addOverviewRenderContext(ctx, true, box.copy().round(), alpha);
+        ((render_all_clients_t)g_renderWorkspaceScene)(
+            Render::renderer().get(), ctx, SOURCE, workspace, time, eSceneMode::WORKSPACE_WINDOWS,
+            TRANSLATE, static_cast<float>(SCALE));
+        addOverviewRenderContext(ctx, false);
+        ctx.m_renderingSnapshot = PREVIOUS_SNAPSHOT;
+    }
+
+    render_monitor_layers_at_box(ctx, SOURCE, box, alpha, ZWLR_LAYER_SHELL_V1_LAYER_TOP);
 }
 
 void render_monitor_background(CRenderContext& ctx, PHLMONITOR monitor, const Time::steady_tp& time,

@@ -21,12 +21,13 @@ previews (default 64, clamped to 1-128); filtering still searches every window, 
 "Showing X of Y" prompt notes when results are truncated. The grid chooses the row and column
 counts that give the largest total preview area for the current window shapes.
 
-Workspace tape tiles render each workspace through Hyprland's workspace scene
-composition (`WORKSPACE_WITH_SHELL`) scaled into the thumbnail
-(`tape_live_previews = 1`, default), including the source monitor's wallpaper
-background and shell layers (such as bars and docks), popups, and pinned windows.
+Workspace tape tiles render each workspace's windows through Hyprland's workspace
+scene selection (`WORKSPACE_WINDOWS`) scaled into the thumbnail
+(`tape_live_previews = 1`, default), together with the source monitor's
+wallpaper/background and bottom and top shell layers (such as bars and docks).
 Because layer surfaces belong to the monitor rather than a workspace, inactive
-workspace thumbnails show the monitor's current shell contents.
+workspace thumbnails show the monitor's current bar contents. Overlay layers are
+excluded.
 Set `tape_live_previews = 0` for a low-GPU schematic fallback using flat window
 rectangles. The overview is event-driven once its open/close animation settles
 (it does not force a refresh every frame). The overview background renders the
