@@ -1070,6 +1070,8 @@ void CCombinedOverview::toggleFilterMode() {
     stopKeyRepeat();
     resetFilterBox();
     filterMode = !filterMode;
+    if (!filterMode && !filterQuery.empty())
+        setFilterQuery("");
     damage();
 }
 

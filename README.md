@@ -166,11 +166,14 @@ Every input mode works on its own and in combination:
   bind `keys_filter_clear` if you want a clear-query shortcut. Arrow keys
   navigate the results; plain WASD types text. No built-in Ctrl shortcuts are
   bound by default. The filter strip stays reserved, so opening or closing
-  search never moves window tiles.
+  search never moves window tiles. `Esc` exits filter mode and clears the
+  query; press `Esc` again in navigation mode to close the overview.
   In the embedded textbox, click to place the caret, use `Home`/`End` to move
   it, or use `Shift+Left`/`Shift+Right` to select text. `Delete` removes the
-  next character. Each monitor keeps its own query until the overview closes.
-- `Esc` closes the overview in either mode; `q` closes in navigation mode.
+  next character. Each monitor keeps its own query while filter mode remains
+  active.
+- `Esc` exits filter mode, then closes the overview from navigation mode; `q`
+  closes in navigation mode.
 
 ### Touchpad only
 
@@ -300,7 +303,7 @@ end
 | `keys_default_action` | Falls back to `keys_go`: `return,enter,space,g,f` |
 | `keys_bring`, `keys_bring_replace` | `b,shift+return,shift+space` / `shift+b` |
 | `keys_close`, `keys_filter_toggle` | `escape,q` / `/` |
-| `keys_filter_close` | `escape` |
+| `keys_filter_close` | `escape` (exits filter mode) |
 | `keys_filter_bring`, `keys_filter_bring_replace` | Unbound by default |
 | `keys_filter_clear` | Unbound by default |
 | `keys_filter_left`, `keys_filter_right` | `left,super+a` / `right,super+d` |

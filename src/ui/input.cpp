@@ -152,6 +152,10 @@ bool CCombinedOverview::handleKeyPress(const IKeyboard::SKeyEvent& event) {
         case EKeyAction::BRING_REPLACE: activateSelection(true, true); break;
         case EKeyAction::CLOSE: close(false); break;
         case EKeyAction::TOGGLE_FILTER: toggleFilterMode(); break;
+        case EKeyAction::CLOSE_FILTER:
+            if (filterMode)
+                toggleFilterMode();
+            break;
         case EKeyAction::CLEAR_FILTER:
             resetFilterBox();
             setFilterQuery("");

@@ -48,7 +48,8 @@ Implemented from the [shared review](https://chatgpt.com/share/6b24f3ed-ac74-83e
 active view owns a textbox. Surface damage invalidates its small framebuffer;
 `onTextEdited` updates the view's query. Result navigation, submit, Escape
 and key repeat stay in `src/ui/input.cpp`. Switching outputs releases the
-previous textbox but keeps its query. Closing the session discards queries.
+previous textbox but keeps its query until filter mode exits. Exiting filter
+mode clears the query; closing the session also discards queries.
 If the backend is absent the existing prompt handles text entry.
 
 ### Release checks

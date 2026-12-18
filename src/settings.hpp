@@ -73,7 +73,7 @@
     X(CStringValue, STRING, PKEYSCLOSE, "keys_close", "close keys", "escape,q")                    \
     X(CStringValue, STRING, PKEYSFILTERTOGGLE, "keys_filter_toggle", "filter mode toggle keys",    \
       "/")                                                                                         \
-    X(CStringValue, STRING, PKEYSFILTERCLOSE, "keys_filter_close", "filter mode close keys",       \
+    X(CStringValue, STRING, PKEYSFILTERCLOSE, "keys_filter_close", "filter mode exit keys",        \
       "escape")                                                                                    \
     X(CStringValue, STRING, PKEYSFILTERBRING, "keys_filter_bring", "filter mode bring keys", "")   \
     X(CStringValue, STRING, PKEYSFILTERBRINGREPLACE, "keys_filter_bring_replace",                  \

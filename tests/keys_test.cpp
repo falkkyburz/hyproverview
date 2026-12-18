@@ -300,7 +300,8 @@ static void testFilterKeys() {
                filter(XKB_KEY_n, Hypro::MOD_CTRL, false) == EKeyAction::SWALLOW &&
                filter(XKB_KEY_u, Hypro::MOD_CTRL, false) == EKeyAction::SWALLOW,
            "removed Ctrl defaults still fired or leaked");
-    expect(filter(XKB_KEY_Escape, 0, false) == EKeyAction::CLOSE, "escape did not close");
+    expect(filter(XKB_KEY_Escape, 0, false) == EKeyAction::CLOSE_FILTER,
+           "escape did not exit filter mode");
     expect(filter(XKB_KEY_slash, 0, false) == EKeyAction::TOGGLE_FILTER,
            "filter toggle binding did not fire");
     expect(filter(XKB_KEY_a, Hypro::MOD_SUPER, false) == EKeyAction::LEFT,

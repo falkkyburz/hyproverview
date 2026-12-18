@@ -103,6 +103,7 @@ namespace Hypro {
         BRING_REPLACE,
         CLOSE,
         TOGGLE_FILTER,
+        CLOSE_FILTER,
         DELETE_CHARACTER,
         CLEAR_FILTER,
         INSERT_TEXT,

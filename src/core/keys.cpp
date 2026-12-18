@@ -69,7 +69,7 @@ namespace Hypro {
         };
 
         constexpr std::array FILTER_RULES = {
-            SKeyRule{EKeySet::FILTER_CLOSE, EKeyAction::CLOSE},
+            SKeyRule{EKeySet::FILTER_CLOSE, EKeyAction::CLOSE_FILTER},
             SKeyRule{EKeySet::FILTER_TOGGLE, EKeyAction::TOGGLE_FILTER},
             SKeyRule{EKeySet::FILTER_CLEAR, EKeyAction::CLEAR_FILTER},
             SKeyRule{EKeySet::FILTER_BRING_REPLACE, EKeyAction::BRING_REPLACE},
