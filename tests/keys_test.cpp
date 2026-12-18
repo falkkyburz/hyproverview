@@ -37,16 +37,17 @@ static KeySetArray<std::string> configuredKeys() {
         "shift+b",
         "escape,q",
         "/",
-        "escape,ctrl+g",
-        "ctrl+b",
-        "ctrl+shift+b",
-        "left,ctrl+a,super+a",
-        "right,ctrl+d,super+d",
-        "up,ctrl+p,ctrl+w,super+w",
-        "down,ctrl+n,ctrl+s,super+s",
-        "comma",
-        "period",
+        "escape",
+        "",
+        "",
+        "left,super+a",
+        "right,super+d",
+        "up,super+w",
+        "down,super+s",
+        "",
+        "",
         "tab,shift+tab",
+        "",
     };
 }
 
@@ -109,9 +110,10 @@ static void testKeyChords() {
 }
 
 static void testKeySetMetadata() {
-    static_assert(Hypro::KEY_SET_COUNT == 19, "expected 19 key sets");
+    static_assert(Hypro::KEY_SET_COUNT == 20, "expected 20 key sets");
     static_assert(static_cast<std::size_t>(EKeySet::TAPE_LEFT) == 16);
     static_assert(static_cast<std::size_t>(EKeySet::TAPE_RIGHT) == 17);
+    static_assert(static_cast<std::size_t>(EKeySet::FILTER_CLEAR) == 19);
 
     for (std::size_t i = 0; i < Hypro::KEY_SET_COUNT; ++i) {
         expect(Hypro::keySetName(static_cast<EKeySet>(i)) == Hypro::KEY_SET_NAMES[i],
@@ -204,11 +206,20 @@ static void testNavigationKeys() {
                nav(XKB_KEY_1, Hypro::MOD_ALT) == EKeyAction::PASS &&
                nav(XKB_KEY_0, 0) == EKeyAction::SWALLOW,
            "number modifiers or out-of-range digits misbehaved");
-    expect(nav(XKB_KEY_comma, 0) == EKeyAction::WORKSPACE_LEFT,
-           "tape_left did not select the previous workspace");
-    expect(nav(XKB_KEY_period, 0) == EKeyAction::WORKSPACE_RIGHT,
-           "tape_right did not select the next workspace");
-    expect(nav(XKB_KEY_comma, Hypro::MOD_SHIFT) == EKeyAction::SWALLOW,
+    expect(nav(XKB_KEY_h, Hypro::MOD_CTRL) == EKeyAction::SWALLOW &&
+               nav(XKB_KEY_l, Hypro::MOD_CTRL) == EKeyAction::SWALLOW,
+           "removed tape Ctrl defaults still fired or leaked");
+    auto tape                                           = configuredKeys();
+    tape[static_cast<std::size_t>(EKeySet::TAPE_LEFT)]  = "comma";
+    tape[static_cast<std::size_t>(EKeySet::TAPE_RIGHT)] = "period";
+    const auto TAPE_BINDINGS = Hypro::compileKeyBindings(Hypro::resolveKeySpecs({}, tape, ""));
+    expect(Hypro::classifyKey(TAPE_BINDINGS, false, {XKB_KEY_comma, 0}, false) ==
+                   EKeyAction::WORKSPACE_LEFT &&
+               Hypro::classifyKey(TAPE_BINDINGS, false, {XKB_KEY_period, 0}, false) ==
+                   EKeyAction::WORKSPACE_RIGHT,
+           "custom tape keys did not select workspaces");
+    expect(Hypro::classifyKey(TAPE_BINDINGS, false, {XKB_KEY_comma, Hypro::MOD_SHIFT}, false) ==
+               EKeyAction::SWALLOW,
            "shift+comma must neither navigate nor reach a client");
     expect(nav(XKB_KEY_x, 0) == EKeyAction::SWALLOW &&
                nav(XKB_KEY_X, Hypro::MOD_SHIFT) == EKeyAction::SWALLOW &&
@@ -231,8 +242,7 @@ static void testNavigationKeys() {
     expect(Hypro::classifyKey(remapped, true, {XKB_KEY_t, Hypro::MOD_CTRL}, false) ==
                EKeyAction::TOGGLE_FOCUS,
            "custom focus chord failed in filter mode");
-    expect(nav(XKB_KEY_c, Hypro::MOD_CTRL) == EKeyAction::SWALLOW,
-           "Ctrl+C escaped to the client");
+    expect(nav(XKB_KEY_c, Hypro::MOD_CTRL) == EKeyAction::SWALLOW, "Ctrl+C escaped to the client");
 
     // Filter-navigation sets do not apply in normal navigation mode.
     expect(nav(XKB_KEY_Left, 0) == EKeyAction::LEFT,
@@ -280,10 +290,16 @@ static void testFilterKeys() {
     expect(Hypro::classifyKey(KP_BINDINGS, true, {.keysym = XKB_KEY_KP_Enter, .mods = 0}, false) ==
                EKeyAction::DEFAULT_ACTION,
            "bound keypad enter did not run the default action in filter mode");
-    expect(filter(XKB_KEY_b, Hypro::MOD_CTRL, false) == EKeyAction::BRING, "ctrl+b not bring");
-    expect(filter(XKB_KEY_B, Hypro::MOD_CTRL | Hypro::MOD_SHIFT, false) ==
-               EKeyAction::BRING_REPLACE,
-           "ctrl+shift+b not bring-replace");
+    expect(filter(XKB_KEY_b, Hypro::MOD_CTRL, false) == EKeyAction::SWALLOW &&
+               filter(XKB_KEY_B, Hypro::MOD_CTRL | Hypro::MOD_SHIFT, false) ==
+                   EKeyAction::SWALLOW &&
+               filter(XKB_KEY_g, Hypro::MOD_CTRL, false) == EKeyAction::SWALLOW &&
+               filter(XKB_KEY_a, Hypro::MOD_CTRL, false) == EKeyAction::SWALLOW &&
+               filter(XKB_KEY_d, Hypro::MOD_CTRL, false) == EKeyAction::SWALLOW &&
+               filter(XKB_KEY_p, Hypro::MOD_CTRL, false) == EKeyAction::SWALLOW &&
+               filter(XKB_KEY_n, Hypro::MOD_CTRL, false) == EKeyAction::SWALLOW &&
+               filter(XKB_KEY_u, Hypro::MOD_CTRL, false) == EKeyAction::SWALLOW,
+           "removed Ctrl defaults still fired or leaked");
     expect(filter(XKB_KEY_Escape, 0, false) == EKeyAction::CLOSE, "escape did not close");
     expect(filter(XKB_KEY_slash, 0, false) == EKeyAction::TOGGLE_FILTER,
            "filter toggle binding did not fire");
@@ -294,8 +310,16 @@ static void testFilterKeys() {
            "backspace did not delete");
     expect(filter(XKB_KEY_Delete, 0, false) == EKeyAction::DELETE_CHARACTER,
            "delete did not delete");
-    expect(filter(XKB_KEY_u, Hypro::MOD_CTRL, false) == EKeyAction::CLEAR_FILTER,
-           "ctrl+u did not clear");
+    auto customFilter                                             = configuredKeys();
+    customFilter[static_cast<std::size_t>(EKeySet::FILTER_CLEAR)] = "ctrl+u";
+    customFilter[static_cast<std::size_t>(EKeySet::FILTER_BRING)] = "ctrl+b";
+    const auto CUSTOM_FILTER =
+        Hypro::compileKeyBindings(Hypro::resolveKeySpecs({}, customFilter, ""));
+    expect(Hypro::classifyKey(CUSTOM_FILTER, true, {XKB_KEY_u, Hypro::MOD_CTRL}, false) ==
+                   EKeyAction::CLEAR_FILTER &&
+               Hypro::classifyKey(CUSTOM_FILTER, true, {XKB_KEY_b, Hypro::MOD_CTRL}, false) ==
+                   EKeyAction::BRING,
+           "custom Ctrl filter bindings were not re-enabled");
     expect(filter(XKB_KEY_u, Hypro::MOD_CTRL | Hypro::MOD_SUPER, false) == EKeyAction::PASS,
            "ctrl+super+u was swallowed in filter mode");
     expect(filter(XKB_KEY_u, Hypro::MOD_CTRL | Hypro::MOD_ALT, false) == EKeyAction::PASS,

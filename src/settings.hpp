@@ -74,22 +74,20 @@
     X(CStringValue, STRING, PKEYSFILTERTOGGLE, "keys_filter_toggle", "filter mode toggle keys",    \
       "/")                                                                                         \
     X(CStringValue, STRING, PKEYSFILTERCLOSE, "keys_filter_close", "filter mode close keys",       \
-      "escape,ctrl+g")                                                                             \
-    X(CStringValue, STRING, PKEYSFILTERBRING, "keys_filter_bring", "filter mode bring keys",       \
-      "ctrl+b")                                                                                    \
+      "escape")                                                                                    \
+    X(CStringValue, STRING, PKEYSFILTERBRING, "keys_filter_bring", "filter mode bring keys", "")   \
     X(CStringValue, STRING, PKEYSFILTERBRINGREPLACE, "keys_filter_bring_replace",                  \
-      "filter mode bring replace keys", "ctrl+shift+b")                                            \
+      "filter mode bring replace keys", "")                                                        \
     X(CStringValue, STRING, PKEYSFILTERLEFT, "keys_filter_left", "filter mode left keys",          \
-      "left,ctrl+a,super+a")                                                                       \
+      "left,super+a")                                                                              \
     X(CStringValue, STRING, PKEYSFILTERRIGHT, "keys_filter_right", "filter mode right keys",       \
-      "right,ctrl+d,super+d")                                                                      \
-    X(CStringValue, STRING, PKEYSFILTERUP, "keys_filter_up", "filter mode up keys",                \
-      "up,ctrl+p,ctrl+w,super+w")                                                                  \
+      "right,super+d")                                                                             \
+    X(CStringValue, STRING, PKEYSFILTERUP, "keys_filter_up", "filter mode up keys", "up,super+w")  \
     X(CStringValue, STRING, PKEYSFILTERDOWN, "keys_filter_down", "filter mode down keys",          \
-      "down,ctrl+n,ctrl+s,super+s")                                                                \
-    X(CStringValue, STRING, PKEYSTAPELEFT, "keys_tape_left", "workspace tape left keys", "ctrl+h") \
-    X(CStringValue, STRING, PKEYSTAPERIGHT, "keys_tape_right", "workspace tape right keys",        \
-      "ctrl+l")                                                                                    \
+      "down,super+s")                                                                              \
+    X(CStringValue, STRING, PKEYSFILTERCLEAR, "keys_filter_clear", "filter mode clear keys", "")   \
+    X(CStringValue, STRING, PKEYSTAPELEFT, "keys_tape_left", "workspace tape left keys", "")       \
+    X(CStringValue, STRING, PKEYSTAPERIGHT, "keys_tape_right", "workspace tape right keys", "")    \
     X(CStringValue, STRING, PKEYSTOGGLEFOCUS, "keys_toggle_focus", "switch between grid and tape", \
       "tab,shift+tab")                                                                             \
     X(CIntValue, INTEGER, PSHOWWINDOWTEXT, "show_window_text",                                     \

@@ -71,6 +71,7 @@ namespace Hypro {
         constexpr std::array FILTER_RULES = {
             SKeyRule{EKeySet::FILTER_CLOSE, EKeyAction::CLOSE},
             SKeyRule{EKeySet::FILTER_TOGGLE, EKeyAction::TOGGLE_FILTER},
+            SKeyRule{EKeySet::FILTER_CLEAR, EKeyAction::CLEAR_FILTER},
             SKeyRule{EKeySet::FILTER_BRING_REPLACE, EKeyAction::BRING_REPLACE},
             SKeyRule{EKeySet::FILTER_BRING, EKeyAction::BRING},
         };
@@ -221,9 +222,6 @@ namespace Hypro {
 
         if ((KEYSYM == XKB_KEY_BackSpace || KEYSYM == XKB_KEY_Delete) && !GLOBAL_CHORD)
             return EKeyAction::DELETE_CHARACTER;
-
-        if ((MODS & MOD_CTRL) != 0 && !GLOBAL_CHORD && xkb_keysym_to_lower(KEYSYM) == XKB_KEY_u)
-            return EKeyAction::CLEAR_FILTER;
 
         if (producesText)
             return EKeyAction::INSERT_TEXT;

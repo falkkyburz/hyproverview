@@ -152,8 +152,9 @@ Every input mode works on its own and in combination:
   `repeat_delay` and `repeat_rate`. A rate of zero disables repeat. Holding
   workspace-right stops before `+` when wrapping is off. With wrapping on,
   direct workspace switching cycles through existing workspaces only.
-- `Ctrl+h` / `Ctrl+l` move the workspace tape selection and switch the monitor
-  to that workspace; pressing it on the `+` placeholder creates a workspace.
+- Direct workspace-switching keys are unbound by default; configure
+  `keys_tape_left` / `keys_tape_right` if you want shortcuts that cycle the tape
+  and switch immediately. On the `+` placeholder they create a workspace.
 - `1`–`9` (top row or keypad) switch directly to that numbered workspace and
   close the overview, creating the workspace if needed. In filter mode numbers
   type into the search box instead.
@@ -161,15 +162,15 @@ Every input mode works on its own and in combination:
   current workspace; `Shift+b` replaces the initial window.
 - The default overview starts in navigation mode. Unbound typing is ignored;
   unbound Alt/Super shortcuts and modifier keys pass through to Hyprland.
-  `/` enters/leaves filter mode. Type to filter, use `Backspace` to edit and
-  `Ctrl+u` to clear. Arrow keys navigate the results; plain WASD types text.
-  The filter strip stays reserved, so opening or closing search never moves
-  window tiles.
+  `/` enters/leaves filter mode. Type to filter and use `Backspace` to edit;
+  bind `keys_filter_clear` if you want a clear-query shortcut. Arrow keys
+  navigate the results; plain WASD types text. No built-in Ctrl shortcuts are
+  bound by default. The filter strip stays reserved, so opening or closing
+  search never moves window tiles.
   In the embedded textbox, click to place the caret, use `Home`/`End` to move
   it, or use `Shift+Left`/`Shift+Right` to select text. `Delete` removes the
   next character. Each monitor keeps its own query until the overview closes.
-- `Esc` closes the overview in either mode. `q` closes in navigation mode;
-  `Ctrl+g` closes in filter mode.
+- `Esc` closes the overview in either mode; `q` closes in navigation mode.
 
 ### Touchpad only
 
@@ -282,6 +283,7 @@ overview shortcut in `hl.bind`; these bindings apply inside the overview.
 if hl.plugin.hyproverview then
     hl.plugin.hyproverview.configure({ keys = {
         toggle_focus = { "tab", "shift+tab" },
+        filter_clear = { "ctrl+u" },
         tape_left = { "ctrl+left" },
         tape_right = { "ctrl+right" },
         default_action = { "return", "space" },
@@ -294,17 +296,19 @@ end
 | `keys_left`, `keys_right` | `a,h,left` / `d,l,right` |
 | `keys_up`, `keys_down` | `w,k,up` / `s,j,down` |
 | `keys_toggle_focus` | `tab,shift+tab` (also in filter mode) |
-| `keys_tape_left`, `keys_tape_right` | `ctrl+h` / `ctrl+l` (switch immediately) |
+| `keys_tape_left`, `keys_tape_right` | Unbound by default |
 | `keys_default_action` | Falls back to `keys_go`: `return,enter,space,g,f` |
 | `keys_bring`, `keys_bring_replace` | `b,shift+return,shift+space` / `shift+b` |
 | `keys_close`, `keys_filter_toggle` | `escape,q` / `/` |
-| `keys_filter_close` | `escape,ctrl+g` |
-| `keys_filter_bring`, `keys_filter_bring_replace` | `ctrl+b` / `ctrl+shift+b` |
-| `keys_filter_left`, `keys_filter_right` | `left,ctrl+a,super+a` / `right,ctrl+d,super+d` |
-| `keys_filter_up`, `keys_filter_down` | `up,ctrl+p,ctrl+w,super+w` / `down,ctrl+n,ctrl+s,super+s` |
+| `keys_filter_close` | `escape` |
+| `keys_filter_bring`, `keys_filter_bring_replace` | Unbound by default |
+| `keys_filter_clear` | Unbound by default |
+| `keys_filter_left`, `keys_filter_right` | `left,super+a` / `right,super+d` |
+| `keys_filter_up`, `keys_filter_down` | `up,super+w` / `down,super+s` |
 
-Filter editing uses Backspace/Delete and Ctrl+U. Repeat timing comes from
-Hyprland's keyboard settings.
+Filter editing uses Backspace/Delete. Repeat timing comes from Hyprland's
+keyboard settings. All of these remain configurable; the example above
+re-enables optional Ctrl shortcuts.
 
 ### Appearance and interaction
 

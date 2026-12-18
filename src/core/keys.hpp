@@ -31,6 +31,7 @@ namespace Hypro {
         TAPE_LEFT,
         TAPE_RIGHT,
         TOGGLE_FOCUS,
+        FILTER_CLEAR,
         COUNT,
     };
 
@@ -47,7 +48,7 @@ namespace Hypro {
         "filter_close",  "filter_bring",   "filter_bring_replace",
         "filter_left",   "filter_right",   "filter_up",
         "filter_down",   "tape_left",      "tape_right",
-        "toggle_focus",
+        "toggle_focus",  "filter_clear",
     };
 
     constexpr std::string_view keySetName(EKeySet set) {
