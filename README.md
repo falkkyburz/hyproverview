@@ -21,11 +21,12 @@ previews (default 64, clamped to 1-128); filtering still searches every window, 
 "Showing X of Y" prompt notes when results are truncated. The grid chooses the row and column
 counts that give the largest total preview area for the current window shapes.
 
-Workspace tape tiles render each workspace's actual application windows scaled
-into the thumbnail (`tape_live_previews = 1`, default), together with the source
-monitor's bottom and top layer surfaces (such as bars and docks). Because layer
-surfaces belong to the monitor rather than a workspace, inactive workspace
-thumbnails show the monitor's current bar contents. Overlay layers are excluded.
+Workspace tape tiles render each workspace through Hyprland's workspace scene
+composition (`WORKSPACE_WITH_SHELL`) scaled into the thumbnail
+(`tape_live_previews = 1`, default), including the source monitor's wallpaper
+background and shell layers (such as bars and docks), popups, and pinned windows.
+Because layer surfaces belong to the monitor rather than a workspace, inactive
+workspace thumbnails show the monitor's current shell contents.
 Set `tape_live_previews = 0` for a low-GPU schematic fallback using flat window
 rectangles. The overview is event-driven once its open/close animation settles
 (it does not force a refresh every frame). The overview background renders the
@@ -34,13 +35,11 @@ the workspace behind it; the configured `background` color is an optional
 translucent dim over that wallpaper. `background_blur` defaults to `1` live
 blur pass before the dim. Set it to `0` to disable blur; non-zero values enable
 one live blur pass. Each uses Hyprland's configured blur provider and pass count.
-The tape caches workspace membership, then samples current window geometry
-and textures for visible tiles when Hyprland repaints. It does not poll
-inactive workspaces or force clients to produce frames.
-Border widths and corner radii are scaled by
+The tape caches workspace membership and samples live workspace scenes for visible
+tiles when Hyprland repaints. It does not poll inactive workspaces or force
+clients to produce frames. Border widths and corner radii are scaled by
 the monitor's scale factor. Window tiles use the scaled
-render hooks from `hyprwinview`. Higher-fidelity cached workspace thumbnails can
-be added later behind the same UI. The plugin is based on ideas and code from the
+render hooks from `hyprwinview`. The plugin is based on ideas and code from the
 abandoned Hyprland overview PR (#15898) and `hyprwinview`; see `licenses/`.
 
 ## Privacy and screen sharing

@@ -1476,9 +1476,8 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
                 continue;
             const auto WORKSPACE = workspaces[tapeFrame.index].workspace;
             if (WORKSPACE)
-                render_workspace_windows_at_box(ctx, MONITOR, WORKSPACE, NOW, tapeFrame.boxPx,
-                                                static_cast<float>(VISIBLE),
-                                                workspaces[tapeFrame.index].windows);
+                render_workspace_at_box(ctx, WORKSPACE, NOW, tapeFrame.boxPx,
+                                        static_cast<float>(VISIBLE));
         }
     }
 

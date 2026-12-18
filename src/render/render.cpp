@@ -11,8 +11,6 @@
 #include <hyprland/src/debug/Overlay.hpp>
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/desktop/DesktopTypes.hpp>
-#include <hyprland/src/desktop/view/LayerSurface.hpp>
-#include <hyprland/src/desktop/view/View.hpp>
 #include <hyprland/src/desktop/view/WLSurface.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/protocols/core/Compositor.hpp>
@@ -34,7 +32,6 @@
 #include <hyprland/src/render/pass/SurfacePassElement.hpp>
 #include <hyprland/src/render/pass/TexPassElement.hpp>
 #include <hyprland/src/workspace/HLWorkspace.hpp>
-#include <hyprland/protocols/wlr-layer-shell-unstable-v1.hpp>
 #include <hyprutils/math/Box.hpp>
 #include <hyprutils/math/Vector2D.hpp>
 
@@ -85,6 +82,7 @@ namespace {
     CFunctionHook* g_surfaceOpaqueRegionHook = nullptr;
     CFunctionHook* g_debugOverlayDrawHook    = nullptr;
     void*          g_renderWindow            = nullptr;
+    void*          g_renderWorkspaceScene    = nullptr;
     bool           g_hooksInitialized        = false;
 
     // Set by the context marker pass element around scaled overview content.
@@ -302,6 +300,7 @@ namespace {
         releaseHook(g_surfaceOpaqueRegionHook);
         releaseHook(g_debugOverlayDrawHook);
         g_renderWindow         = nullptr;
+        g_renderWorkspaceScene = nullptr;
         g_hooksInitialized     = false;
         g_overviewScaledRender = false;
         g_overviewScaledClip.reset();
@@ -383,8 +382,9 @@ void render_window_at_box(CRenderContext& ctx, PHLWINDOW window, PHLMONITOR moni
         return;
     }
 
-    const auto     PRESENTATION = window->presentation().renderPresentation();
-    const float    SCALE        = box.w / WINDOW_SIZE.x;
+    const auto PRESENTATION =
+        window->presentation().renderPresentation(eSceneMode::WORKSPACE_WINDOWS);
+    const float    SCALE     = box.w / WINDOW_SIZE.x;
     const Vector2D TRANSFORM = (box.pos() / SCALE - PRESENTATION.floatingOffset) * monitor->m_scale;
 
     const CBox     CLIP = clipPx ? clipPx->copy().round() :
@@ -406,140 +406,31 @@ void render_window_at_box(CRenderContext& ctx, PHLWINDOW window, PHLMONITOR moni
     addOverviewRenderContext(ctx, false);
 }
 
-static void render_monitor_wallpaper_at_box(CRenderContext& ctx, PHLMONITOR monitor,
-                                            const CBox& box, float alpha) {
-    if (!monitor || box.empty())
-        return;
-
-    for (const auto& ref : monitor->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND]) {
-        const auto LAYER = ref.lock();
-        if (!LAYER || !LAYER->mapped())
-            continue;
-        const auto SURFACE = LAYER->wlSurface();
-        if (!SURFACE)
-            continue;
-        const auto RESOURCE = SURFACE->resource();
-        if (!RESOURCE || !RESOURCE->m_current.texture)
-            continue;
-
-        CTexPassElement::SRenderData data;
-        data.tex     = RESOURCE->m_current.texture;
-        data.box     = box;
-        data.clipBox = box;
-        data.a       = alpha;
-        IHyprRenderer::addPassElement(ctx, makeUnique<CTexPassElement>(std::move(data)));
-    }
-}
-
-// Draw monitor shell layers (bars, docks) scaled into a workspace thumbnail. Layer
-// surfaces belong to the monitor rather than the workspace, so every thumbnail of a
-// workspace on that monitor shows the monitor's current bar contents.
-static void render_monitor_layers_at_box(CRenderContext& ctx, PHLMONITOR monitor, const CBox& box,
-                                         float alpha, uint32_t layerIndex) {
-    if (!monitor || box.empty() || monitor->m_size.x <= 1.0 || monitor->m_size.y <= 1.0 ||
-        layerIndex >= monitor->m_layerSurfaceLayers.size())
-        return;
-
-    for (const auto& ref : monitor->m_layerSurfaceLayers[layerIndex]) {
-        const auto LAYER = ref.lock();
-        if (!LAYER || !LAYER->mapped() || (LAYER->m_flags & Desktop::View::LAYER_FLAG_DEAD))
-            continue;
-        const auto SURFACE = LAYER->wlSurface();
-        if (!SURFACE)
-            continue;
-        const auto RESOURCE = SURFACE->resource();
-        if (!RESOURCE || !RESOURCE->m_current.texture)
-            continue;
-
-        const CBox& GEOMETRY = LAYER->m_geometry;
-        if (GEOMETRY.w <= 1.0 || GEOMETRY.h <= 1.0)
-            continue;
-
-        const double NX = (GEOMETRY.x - monitor->m_position.x) / monitor->m_size.x;
-        const double NY = (GEOMETRY.y - monitor->m_position.y) / monitor->m_size.y;
-        const double NW = GEOMETRY.w / monitor->m_size.x;
-        const double NH = GEOMETRY.h / monitor->m_size.y;
-        if (NX + NW <= 0.0 || NY + NH <= 0.0 || NX >= 1.0 || NY >= 1.0)
-            continue;
-
-        const CBox LAYER_BOX{
-            box.x + NX * box.w,
-            box.y + NY * box.h,
-            NW * box.w,
-            NH * box.h,
-        };
-        if (LAYER_BOX.w <= 0 || LAYER_BOX.h <= 0)
-            continue;
-
-        CTexPassElement::SRenderData data;
-        data.tex     = RESOURCE->m_current.texture;
-        data.box     = LAYER_BOX;
-        data.clipBox = box;
-        data.a       = alpha * LAYER->alpha().getTotal();
-        IHyprRenderer::addPassElement(ctx, makeUnique<CTexPassElement>(std::move(data)));
-    }
-}
-
-void render_workspace_windows_at_box(CRenderContext& ctx, PHLMONITOR monitor,
-                                     PHLWORKSPACE workspace, const Time::steady_tp& time, CBox box,
-                                     float alpha, std::span<const PHLWINDOW> windows) {
-    if (!monitor || !workspace || box.empty() || !Render::renderer())
+void render_workspace_at_box(CRenderContext& ctx, PHLWORKSPACE workspace,
+                             const Time::steady_tp& time, CBox box, float alpha) {
+    if (!workspace || box.empty() || !g_renderWorkspaceScene || !Render::renderer())
         return;
     const auto SOURCE = workspace->m_monitor.lock();
-    if (!SOURCE || SOURCE->m_size.x <= 1.0 || SOURCE->m_size.y <= 1.0)
+    if (!SOURCE || SOURCE->m_transformedSize.x <= 1.0 || SOURCE->m_transformedSize.y <= 1.0)
         return;
 
-    // Fit the source's logical viewport into the destination's pixel tile.
-    const double scale = std::min(box.w / SOURCE->m_size.x, box.h / SOURCE->m_size.y);
-    const auto   size  = SOURCE->m_size * scale;
-    box                = CBox{box.pos() + (box.size() - size) / 2.0, size};
-    // Draw the monitor's wallpaper/background layer scaled into the thumbnail first,
-    // so empty workspaces (and uncovered areas) show wallpaper instead of transparency.
-    render_monitor_wallpaper_at_box(ctx, SOURCE, box, alpha);
-    render_monitor_layers_at_box(ctx, SOURCE, box, alpha, ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM);
+    // Fit the workspace owner's physical viewport into the destination pixel tile.
+    const double SCALE =
+        std::min(box.w / SOURCE->m_transformedSize.x, box.h / SOURCE->m_transformedSize.y);
+    if (SCALE <= 0.0)
+        return;
+    const auto     SIZE      = SOURCE->m_transformedSize * SCALE;
+    const CBox     FITTED    = {box.pos() + (box.size() - SIZE) / 2.0, SIZE};
+    const Vector2D TRANSLATE = FITTED.pos() / SCALE;
 
-    // Compose the thumbnail from each window's goal geometry instead of rendering
-    // the live workspace scene, so layout animations do not make thumbnails flicker.
-    const auto DRAW_WINDOWS = [&](bool floating) {
-        for (const auto& window : windows) {
-            if (!window || !window->mapped() || window->isHidden())
-                continue;
-            if (window->m_workspace != workspace)
-                continue;
-            if (window->isFloating() != floating)
-                continue;
-
-            CBox WB = window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL);
-            if (WB.w <= 1.0 || WB.h <= 1.0)
-                WB = window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
-            if (WB.w <= 1.0 || WB.h <= 1.0)
-                continue;
-
-            const double NX = (WB.x - SOURCE->m_position.x) / SOURCE->m_size.x;
-            const double NY = (WB.y - SOURCE->m_position.y) / SOURCE->m_size.y;
-            const double NW = WB.w / SOURCE->m_size.x;
-            const double NH = WB.h / SOURCE->m_size.y;
-            if (NX + NW <= 0.0 || NY + NH <= 0.0 || NX >= 1.0 || NY >= 1.0)
-                continue;
-
-            CBox targetPx{
-                box.x + NX * box.w,
-                box.y + NY * box.h,
-                NW * box.w,
-                NH * box.h,
-            };
-            if (targetPx.w <= 0 || targetPx.h <= 0)
-                continue;
-
-            const CBox targetLogical =
-                targetPx.copy().scale(1.0 / monitor->m_scale).translate(monitor->m_position);
-            render_window_at_box(ctx, window, monitor, time, targetLogical, alpha, box);
-        }
-    };
-
-    DRAW_WINDOWS(false);
-    DRAW_WINDOWS(true);
-    render_monitor_layers_at_box(ctx, SOURCE, box, alpha, ZWLR_LAYER_SHELL_V1_LAYER_TOP);
+    // Keep thumbnails isolated: no live blur, dim-around, or surface feedback.
+    const bool PREVIOUS_SNAPSHOT = std::exchange(ctx.m_renderingSnapshot, true);
+    addOverviewRenderContext(ctx, true, box.copy().round(), alpha);
+    ((render_all_clients_t)g_renderWorkspaceScene)(Render::renderer().get(), ctx, SOURCE, workspace,
+                                                   time, eSceneMode::WORKSPACE_WITH_SHELL,
+                                                   TRANSLATE, static_cast<float>(SCALE));
+    addOverviewRenderContext(ctx, false);
+    ctx.m_renderingSnapshot = PREVIOUS_SNAPSHOT;
 }
 
 void render_monitor_background(CRenderContext& ctx, PHLMONITOR monitor, const Time::steady_tp& time,
@@ -574,6 +465,17 @@ bool initializeRenderHooks() {
         "EEEEbNS_15eRenderPassModeEbb");
     if (!g_renderWindow) {
         LOG(Log::ERR, "[hyproverview] required render symbol not found: renderWindow");
+        return false;
+    }
+
+    g_renderWorkspaceScene = resolveSymbol(
+        "_ZN6Render13IHyprRenderer28renderAllClientsForWorkspaceERNS_"
+        "14CRenderContextEN9Hyprutils6Memory14CSharedPointerIN7Monitor8CMonitorEEENS5_"
+        "IN9Workspace12CHLWorkspaceEEERKNSt6chrono10time_pointINSC_3_V212steady_clockENSC_"
+        "8durationIlSt5ratioILl1ELl1000000000EEEEEENS_10eSceneModeERKNS3_4Math8Vector2DERKf");
+    if (!g_renderWorkspaceScene) {
+        LOG(Log::ERR,
+            "[hyproverview] required render symbol not found: renderAllClientsForWorkspace");
         return false;
     }
 

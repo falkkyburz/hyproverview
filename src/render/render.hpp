@@ -1,7 +1,6 @@
 #pragma once
 
 #include <optional>
-#include <span>
 
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 #include <hyprland/src/helpers/math/Math.hpp>
@@ -20,10 +19,10 @@ void render_window_at_box(Render::CRenderContext& ctx, PHLWINDOW window, PHLMONI
 // Renders the monitor's wallpaper/background layers without workspace windows.
 void render_monitor_background(Render::CRenderContext& ctx, PHLMONITOR monitor,
                                const Time::steady_tp& time, PHLWORKSPACE workspace = nullptr);
-// Renders the workspace wallpaper and windows into a monitor-local pixel box.
-void render_workspace_windows_at_box(Render::CRenderContext& ctx, PHLMONITOR monitor,
-                                     PHLWORKSPACE workspace, const Time::steady_tp& time, CBox box,
-                                     float alpha, std::span<const PHLWINDOW> windows);
+// Renders the workspace as a workspace scene (with the monitor shell) scaled into a
+// monitor-local pixel box.
+void render_workspace_at_box(Render::CRenderContext& ctx, PHLWORKSPACE workspace,
+                             const Time::steady_tp& time, CBox box, float alpha);
 
 // Install all function hooks required for scaled rendering. Returns false and logs an
 // error if any required symbol is missing or fails to hook, cleaning up partial state.
