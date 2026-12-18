@@ -20,6 +20,10 @@ namespace Hypro {
             return all;
         }
 
+        bool showsAllWorkspaces() const {
+            return all || separate;
+        }
+
         template <typename Monitor>
         bool includes(const Monitor& target, const Monitor& source) const {
             return target && source && (all || target == source);

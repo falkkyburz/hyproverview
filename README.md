@@ -44,9 +44,11 @@ abandoned Hyprland overview PR (#15898) and `hyprwinview`; see `licenses/`.
 
 When sharing a monitor, everyone watching may see previews, titles and filter
 text from the overview, including inactive workspaces on that monitor.
-`monitor_scope = "all"` also brings in other monitors. Disabling live tape
-previews does **not** hide the window grid. Share a single application or
-pause sharing before opening the overview if other content is sensitive.
+`monitor_scope = "all"` also brings in other monitors' windows, and
+`monitor_scope = "per-monitor"` shows live workspace thumbnails from all
+monitors on every tape. Disabling live tape previews does **not** hide the
+window grid. Share a single application or pause sharing before opening the
+overview if other content is sensitive.
 
 Session lock dismisses the overview immediately. Unlocking does not restore
 the overview or its search. The plugin does not log filter text.
@@ -227,23 +229,28 @@ with `hyprctl getoption plugin:hyproverview:window_order`.
 
 | `monitor_scope` | Where the overview opens | Windows and workspaces shown |
 | --- | --- | --- |
-| `"current"` (default) | Focused monitor | Local only |
-| `"per-monitor"` | Every active, non-mirrored monitor | Each monitor has its own local grid and tape |
-| `"all"` | Focused monitor | Combined grid and tape; set `tape_show_monitor_names = 1` to label workspaces with output names such as `DP-1 · 2` |
+| `"current"` (default) | Focused monitor | Local windows and workspaces |
+| `"per-monitor"` | Every active, non-mirrored monitor | Each view shows only its monitor's windows in the grid, but the workspace tape shows workspaces from all monitors |
+| `"all"` | Focused monitor | Combined grid and tape with workspaces from all monitors |
 
 In `"per-monitor"` mode, move the pointer to choose which monitor receives
-keyboard input. Each view keeps its own search and selection. Drag to a
-workspace or `+` on the same monitor; releasing on another monitor cancels
-the drag. Accepting a selection or closing dismisses all views together.
+keyboard input. Each view keeps its own grid, search and selection, while its
+workspace tape lists every workspace across all monitors; selecting or dropping
+on a workspace tile can target any monitor. Drag to a workspace or `+` on the
+source monitor; releasing the pointer on another monitor cancels the drag.
+Accepting a selection or closing dismisses all views together.
 `other-workspaces` excludes each view's current workspace from its grid.
+Set `tape_show_monitor_names = 1` to label workspaces with output names such as
+`DP-1 · 2` when multiple monitors' workspaces are shown.
 
 Set `tape_position` to `"top"` (default), `"bottom"`, `"left"` or `"right"`.
 `"up"` and `"down"` are aliases for top and bottom. `tape_height` sets the
 thickness in logical pixels (width for side tapes). Each monitor sizes its
 grid independently, reserving at least half for windows. Thumbnails keep
 their source aspect ratio, including portrait displays. Monitor names are
-hidden by default; with `tape_show_monitor_names = 1` they appear on combined
-workspace tiles, or below the label on narrow tiles.
+hidden by default; with `tape_show_monitor_names = 1` they appear on workspace
+tiles when multiple monitors are shown (`all` or `per-monitor`), or below the
+label on narrow tiles.
 
 Set `move_to_overview_monitor = 1` to move the accepted workspace — or the
 workspace containing the accepted window — to the monitor where the overview

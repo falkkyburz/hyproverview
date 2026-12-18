@@ -19,6 +19,8 @@ int main() {
     const Hypro::CMonitorScope global(" ALL ");
     const Hypro::CMonitorScope separate(" Per-Monitor ");
     assert(separate.perMonitor() && !global.perMonitor() && !local.perMonitor());
+    assert(separate.showsAllWorkspaces() && global.showsAllWorkspaces() &&
+           !local.showsAllWorkspaces());
     assert(separate.includes(first, first) && separate.includes(second, second));
     assert(!separate.includes(first, second) && !separate.includes(second, first));
     assert(!Hypro::CMonitorScope("per monitor").perMonitor());

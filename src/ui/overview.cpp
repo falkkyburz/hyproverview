@@ -395,7 +395,8 @@ void CCombinedOverview::collectWorkspaces() {
     for (PHLWORKSPACE workspace : State::Workspace::state()->workspacesCopy()) {
         if (!workspace)
             continue;
-        if (!monitorScope.includes(MONITOR, workspace->m_monitor.lock()))
+        if (!monitorScope.showsAllWorkspaces() &&
+            !monitorScope.includes(MONITOR, workspace->m_monitor.lock()))
             continue;
         if (workspaceIsSpecial(workspace) && *PTAPESHOWSPECIALS() == 0)
             continue;
@@ -931,7 +932,8 @@ void CCombinedOverview::selectWorkspace(int index, bool switchWorkspace) {
             workspace = createWorkspaceAfterLastNumbered();
         if (workspace) {
             auto TARGET_MONITOR = workspace->m_monitor.lock();
-            if (!monitorScope.includes(pMonitor.lock(), TARGET_MONITOR))
+            if (!monitorScope.showsAllWorkspaces() &&
+                !monitorScope.includes(pMonitor.lock(), TARGET_MONITOR))
                 return;
             if (*PMOVETOOVERVIEWMONITOR() != 0) {
                 if (const auto OVERVIEW_MONITOR = pMonitor.lock()) {
@@ -1046,7 +1048,9 @@ void CCombinedOverview::applyDropTarget(const Hypro::SDropTarget& target) {
         workspace = createWorkspaceAfterLastNumbered();
     }
 
-    if (!workspace || !monitorScope.includes(pMonitor.lock(), workspace->m_monitor.lock()))
+    if (!workspace ||
+        (!monitorScope.showsAllWorkspaces() &&
+         !monitorScope.includes(pMonitor.lock(), workspace->m_monitor.lock())))
         return;
 
     Desktop::globalWindowController()->moveWindowToWorkspace(dragWindow, workspace);
@@ -1466,7 +1470,9 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
     for (size_t i = 0; i < tapeLayout.tiles.size() && i < workspaces.size(); ++i) {
         const auto& workspace = workspaces[i].workspace;
         if (!workspaces[i].item.placeholder &&
-            (!workspace || !monitorScope.includes(MONITOR, workspace->m_monitor.lock())))
+            (!workspace ||
+             (!monitorScope.showsAllWorkspaces() &&
+              !monitorScope.includes(MONITOR, workspace->m_monitor.lock()))))
             continue;
         auto box = tapeLayout.tiles[i];
         if (box.x + box.w + BORDER <= 0 || box.x - BORDER >= MONITOR->m_size.x ||
@@ -1747,7 +1753,8 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
                                          {.damage = &FULL_DAMAGE, .round = radius});
         }
         std::vector<std::string> lines{LABEL};
-        if (monitorScope.combined() && entry.workspace && *PTAPEMONITORNAMES() != 0) {
+        if (monitorScope.showsAllWorkspaces() && entry.workspace &&
+            *PTAPEMONITORNAMES() != 0) {
             if (const auto source = entry.workspace->m_monitor.lock()) {
                 const auto combined = source->m_name + " · " + lines.front();
                 if (tape.boxPx.w >= (combined.size() + 1) * TAPE_TEXT_SIZE)

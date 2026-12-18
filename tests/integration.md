@@ -5,11 +5,14 @@ dummy windows and the matching normal plugin build. Record the Hyprland
 commit, plugin commit and results. Do not use real confidential text.
 
 1. **Scope:** Put a window titled `second-only` on the second output. Open
-   on the first. Check both the grid and tape and search for `second-only`:
-   no result. Repeat with an invalid scope. Set `monitor_scope = "all"`,
-   reopen, and confirm the window now appears. Move its workspace between
-   outputs with the overview open and check that the default scope follows
-   ownership after restoring `current` and reopening.
+   with `monitor_scope = "current"` on the first output: the grid, search and
+   tape do not include it. Repeat with an invalid scope. With
+   `monitor_scope = "per-monitor"`, the first output's grid and search still
+   exclude `second-only`, but every output's workspace tape lists the second
+   output's workspace and can target it. Set `monitor_scope = "all"`, reopen,
+   and confirm the window appears in the combined grid. Move its workspace
+   between outputs with the overview open and check that the default scope
+   follows ownership after restoring `current` and reopening.
 2. **Session lock:** Schedule the test desktop's normal locker, then open
    the overview in filter mode and type `test-query`. Lock during key repeat.
    Confirm only the locker is visible on both outputs and receives input.
