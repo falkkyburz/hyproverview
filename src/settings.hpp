@@ -13,16 +13,16 @@
       0xEE66CCFF)                                                                                  \
     X(CIntValue, INTEGER, PBORDERSIZE, "border_size", "window tile border size", 3)                \
     X(CStringValue, STRING, PMONITORSCOPE, "monitor_scope",                                        \
-      "scope: current, all, per-monitor or all-monitors", "current")                               \
+      "scope: current, all, per-monitor or all-monitors", "all-monitors")                          \
     X(CIntValue, INTEGER, PNAVIGATIONWRAP, "navigation_wrap", "wrap grid and tape navigation", 0)  \
     X(CStringValue, STRING, PWINDOWORDER, "window_order", "order: natural, app, workspace or mru", \
-      "natural")                                                                                   \
+      "mru")                                                                                       \
     X(CStringValue, STRING, PINITIALSELECTION, "initial_selection",                                \
-      "opening selection: auto, pointer, first, current or previous", "auto")                      \
+      "opening selection: auto, pointer, first, current or previous", "first")                     \
     X(CIntValue, INTEGER, PMAXWINDOWS, "max_windows",                                              \
       "maximum window previews shown (1-128; filtering still searches all windows)", 64)           \
     X(CIntValue, INTEGER, PMOVETOOVERVIEWMONITOR, "move_to_overview_monitor",                      \
-      "move the selected workspace to the overview monitor on activation", 0)                      \
+      "move the selected workspace to the overview monitor on activation", 1)                      \
     X(CIntValue, INTEGER, PTAPEGAP, "tape_gap", "gap between workspace tape tiles", 12)            \
     X(CIntValue, INTEGER, PTAPEMARGIN, "tape_margin", "workspace tape margin", 24)                 \
     X(CIntValue, INTEGER, PTAPEHEIGHT, "tape_height", "workspace tape thickness", 120)             \
@@ -100,11 +100,11 @@
       "window text backplate color", 0x99000000)                                                   \
     X(CIntValue, INTEGER, PWINDOWTEXTPADDING, "window_text_padding", "window text padding", 6)     \
     X(CStringValue, STRING, PANIMATION, "animation", "none, fade, fade_scale or workspace_zoom",   \
-      "fade_scale")                                                                                \
+      "workspace_zoom")                                                                            \
     X(CIntValue, INTEGER, PANIMATIONINMS, "animation_in_ms",                                       \
-      "overview open animation duration in milliseconds", 180)                                     \
+      "overview open animation duration in milliseconds", 250)                                     \
     X(CIntValue, INTEGER, PANIMATIONOUTMS, "animation_out_ms",                                     \
-      "overview close animation duration in milliseconds", 140)                                    \
+      "overview close animation duration in milliseconds", 180)                                    \
     X(CFloatValue, FLOAT, PANIMATIONSCALE, "animation_scale", "overview fade_scale start scale",   \
       0.96F)
 

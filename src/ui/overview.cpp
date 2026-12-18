@@ -137,7 +137,7 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
     pMonitor(monitor), options(std::move(options_)) {
     animationStartedAt   = Time::steadyNow();
     filterMode           = options.startInFilterMode;
-    monitorScope         = Hypro::CMonitorScope(configStringOr(PMONITORSCOPE(), "current"));
+    monitorScope         = Hypro::CMonitorScope(configStringOr(PMONITORSCOPE(), "all-monitors"));
     initialFocusedWindow = Desktop::focusState()->window();
     if (monitorScope.perMonitor() && monitor != Desktop::focusState()->monitor())
         initialFocusedWindow = monitor->m_activeWorkspace ?
@@ -147,10 +147,10 @@ CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
         initialFocusedWindow->m_workspace :
         (pMonitor ? pMonitor->m_activeWorkspace : nullptr);
 
-    windowOrder        = trimmedLower(configStringOr(PWINDOWORDER(), "natural"));
-    navigationWrap     = *PNAVIGATIONWRAP() != 0;
-    animationStyle     = trimmedLower(configStringOr(PANIMATION(), "fade_scale"));
-    auto initial       = trimmedLower(configStringOr(PINITIALSELECTION(), "auto"));
+    windowOrder    = trimmedLower(configStringOr(PWINDOWORDER(), "mru"));
+    navigationWrap = *PNAVIGATIONWRAP() != 0;
+    animationStyle = trimmedLower(configStringOr(PANIMATION(), "workspace_zoom"));
+    auto initial   = trimmedLower(configStringOr(PINITIALSELECTION(), "first"));
     if (initial == "auto")
         initial = windowOrder == "mru" ? "previous" : "pointer";
     if (windowOrder == "mru" || initial == "previous") {

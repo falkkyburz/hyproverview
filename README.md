@@ -13,8 +13,8 @@
 - clicking a workspace tile closes the overview and switches its owning monitor to that workspace
 - clicking a window tile closes the overview, switches to that window's workspace, and focuses the window
 
-By default the overview opens on the focused monitor and includes only that
-monitor's windows and workspaces. A dot marks each monitor's active workspaces
+By default the overview opens on every active monitor and includes windows and
+workspaces from all monitors. A dot marks each monitor's active workspaces
 independently of the selection border. Live thumbnails fit each source monitor's aspect ratio into
 the tape. Only visible tiles are rendered. The grid displays at most `max_windows`
 previews (default 64, clamped to 1-128); filtering still searches every window, and a
@@ -43,10 +43,11 @@ abandoned Hyprland overview PR (#15898) and `hyprwinview`; see `licenses/`.
 ## Privacy and screen sharing
 
 When sharing a monitor, everyone watching may see previews, titles and filter
-text from the overview, including inactive workspaces on that monitor.
-`monitor_scope = "all"` and `"all-monitors"` also bring in other monitors'
-windows, and `monitor_scope = "per-monitor"` shows live workspace thumbnails
-from all monitors on every tape. Disabling live tape previews does **not** hide the
+text from the overview, including inactive workspaces on that monitor. The
+default `monitor_scope = "all-monitors"` also shows other monitors' windows and
+workspaces, `monitor_scope = "all"` does too, and
+`monitor_scope = "per-monitor"` shows live workspace thumbnails from all
+monitors on every tape. Disabling live tape previews does **not** hide the
 window grid. Share a single application or pause sharing before opening the
 overview if other content is sensitive.
 
@@ -229,10 +230,10 @@ with `hyprctl getoption plugin:hyproverview:window_order`.
 
 | `monitor_scope` | Where the overview opens | Windows and workspaces shown |
 | --- | --- | --- |
-| `"current"` (default) | Focused monitor | Local windows and workspaces |
+| `"current"` | Focused monitor | Local windows and workspaces |
 | `"per-monitor"` | Every active, non-mirrored monitor | Each view shows only its monitor's windows in the grid, but the workspace tape shows workspaces from all monitors |
 | `"all"` | Focused monitor | Combined grid and tape with workspaces from all monitors |
-| `"all-monitors"` | Every active, non-mirrored monitor | Every view shows the combined grid and tape from all monitors |
+| `"all-monitors"` (default) | Every active, non-mirrored monitor | Every view shows the combined grid and tape from all monitors |
 
 In `"per-monitor"` and `"all-monitors"` modes, move the pointer to choose which
 monitor receives keyboard input. Each view keeps its own grid, search and
@@ -259,27 +260,29 @@ workspace tiles when multiple monitors are shown (`all`, `per-monitor` or
 Names move below the workspace label on narrow tiles; numeric labels stay in
 `M<monitor> : <workspace>` form.
 
-Set `move_to_overview_monitor = 1` to move the accepted workspace — or the
-workspace containing the accepted window — to the monitor where the overview
-opened before switching to or focusing it. This also applies to special
-workspaces. Default `0` leaves the workspace on its original monitor.
+`move_to_overview_monitor` defaults to `1`, moving the accepted workspace — or
+the workspace containing the accepted window — to the monitor where the
+overview opened before switching to or focusing it. This also applies to
+special workspaces. Set it to `0` to leave the workspace on its original
+monitor.
 
 | `window_order` | Tile order | `initial_selection = "auto"` |
 | --- | --- | --- |
-| `natural` (default) | Hyprland window list | Under the pointer, otherwise first |
+| `natural` | Hyprland window list | Under the pointer, otherwise first |
 | `app` or `application` | First-seen application groups, stable within each group | Under the pointer, otherwise first |
 | `workspace` | Tape order: numbered workspaces first, then names; preserves order within each workspace | Under the pointer, otherwise first |
-| `mru` | Most recently focused first, across workspaces and monitors | Previous eligible window |
+| `mru` (default) | Most recently focused first, across workspaces and monitors | Previous eligible window |
 
 MRU takes a snapshot of Hyprland's focus history when the overview opens.
 Focus changes and filtering don't reshuffle the remaining windows. New windows
 are appended. Reopening takes a fresh snapshot. The grid follows this order
 left-to-right on the first row, right-to-left on the second, and so on.
 
-Set `initial_selection` independently to `pointer`, `first`, `current` or
-`previous`. `previous` skips the window focused when opening. If the requested
-window isn't available, the first preview is selected. For example, with `mru`
-and `auto`, opening and pressing Return switches to the previous window.
+`initial_selection` defaults to `first`. Set it to `pointer`, `auto`, `current`
+or `previous`. `previous` skips the window focused when opening. If the
+requested window isn't available, the first preview is selected. For example,
+with `mru` and `auto`, opening and pressing Return switches to the previous
+window.
 
 ### Navigation and keyboard bindings
 
@@ -346,8 +349,10 @@ re-enables optional Ctrl shortcuts.
 | --- | --- |
 | `none` | Immediate, ignoring durations |
 | `fade` | Fade without moving previews |
-| `fade_scale` (default) | Fade and scale around each tile's center using `animation_scale` |
-| `workspace_zoom` | Local windows move between their desktop positions and grid tiles. Other windows travel from their workspace thumbnails or the nearest tape edge. |
+| `fade_scale` | Fade and scale around each tile's center using `animation_scale` |
+| `workspace_zoom` (default) | Local windows move between their desktop positions and grid tiles. Other windows travel from their workspace thumbnails or the nearest tape edge. |
+
+`animation_in_ms` defaults to `250` and `animation_out_ms` defaults to `180`.
 
 Example:
 
