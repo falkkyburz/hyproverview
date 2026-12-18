@@ -1590,11 +1590,8 @@ void CCombinedOverview::drawBackground(Render::CRenderContext& ctx) {
     const auto   BG          = CHyprColor(static_cast<uint64_t>(*PBACKGROUND()));
     const CBox   screen{{0, 0}, MONITOR->m_transformedSize};
     const bool   blur = backgroundBlurEnabled() && VISIBLE > 0;
-    // Each live blur samples the current framebuffer. Apply the tint only once.
-    if (blur && *PBACKGROUNDBLUR() >= 2)
-        Render::GL::gl()->renderRect(
-            ctx, screen, CHyprColor(0.F, 0.F, 0.F, 0.F),
-            {.damage = &FULL_DAMAGE, .blur = true, .blurA = (float)VISIBLE});
+    // A single live blur samples the freshly rendered wallpaper. Blurring the result
+    // again each frame was both expensive and a feedback source during animations.
     Render::GL::gl()->renderRect(ctx, screen, multiplyAlpha(BG, VISIBLE),
                                  {.damage = &FULL_DAMAGE, .blur = blur, .blurA = (float)VISIBLE});
 

@@ -12,6 +12,8 @@
 #include <hyprland/src/debug/log/Logger.hpp>
 #include <hyprland/src/desktop/DesktopTypes.hpp>
 #include <hyprland/src/desktop/view/LayerSurface.hpp>
+#include <hyprland/src/desktop/view/View.hpp>
+#include <hyprland/src/desktop/view/WLSurface.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/protocols/core/Compositor.hpp>
 #include <hyprland/src/desktop/view/types/Geometric.hpp>
@@ -28,6 +30,7 @@
 #include <hyprland/src/render/scene/SceneSelection.hpp>
 #include <hyprland/src/render/pass/PassElement.hpp>
 #include <hyprland/src/render/pass/RendererHintsPassElement.hpp>
+#include <hyprland/src/render/pass/SurfacePassElement.hpp>
 #include <hyprland/src/render/pass/TexPassElement.hpp>
 #include <hyprland/src/workspace/HLWorkspace.hpp>
 #include <hyprland/protocols/wlr-layer-shell-unstable-v1.hpp>
@@ -35,6 +38,7 @@
 #include <hyprutils/math/Vector2D.hpp>
 
 #include "../globals.hpp"
+#include "../overview/OverviewController.hpp"
 
 using namespace Render;
 
@@ -70,16 +74,21 @@ namespace {
                                           PHLWORKSPACE workspace, const Time::steady_tp& time,
                                           eSceneMode mode, const Vector2D& translate,
                                           const float& scale);
+    using damage_surface_t     = void (*)(void* thisptr, SP<CWLSurfaceResource> pSurface, double x,
+                                          double y, double scale);
+    using surface_opaque_region_t = CRegion (*)(void* thisptr, CRenderContext& ctx);
 
-    CFunctionHook*         g_renderWorkspaceHook    = nullptr;
-    CFunctionHook*         g_renderTextureHook      = nullptr;
-    CFunctionHook*         g_renderBorderHook       = nullptr;
-    CFunctionHook*         g_renderBorder2Hook      = nullptr;
-    CFunctionHook*         g_blurOptimizationsHook  = nullptr;
-    CFunctionHook*         g_shouldRenderWindowHook = nullptr;
-    CFunctionHook*         g_isSolitaryBlockedHook  = nullptr;
-    void*                  g_renderWindow           = nullptr;
-    bool                   g_hooksInitialized       = false;
+    CFunctionHook*         g_renderWorkspaceHook     = nullptr;
+    CFunctionHook*         g_renderTextureHook       = nullptr;
+    CFunctionHook*         g_renderBorderHook        = nullptr;
+    CFunctionHook*         g_renderBorder2Hook       = nullptr;
+    CFunctionHook*         g_blurOptimizationsHook   = nullptr;
+    CFunctionHook*         g_shouldRenderWindowHook  = nullptr;
+    CFunctionHook*         g_isSolitaryBlockedHook   = nullptr;
+    CFunctionHook*         g_damageSurfaceHook       = nullptr;
+    CFunctionHook*         g_surfaceOpaqueRegionHook = nullptr;
+    void*                  g_renderWindow            = nullptr;
+    bool                   g_hooksInitialized        = false;
 
     OverviewRenderCallback g_overviewRenderCallback;
     PHLWORKSPACE           g_workspaceRenderFilter;
@@ -94,10 +103,13 @@ namespace {
         CHyproRenderContextPassElement(bool active, std::optional<CBox> clip, float alpha) :
             m_active(active), m_clip(std::move(clip)), m_alpha(alpha) {}
 
-        std::vector<UP<IPassElement>> draw(CRenderContext&) override {
+        std::vector<UP<IPassElement>> draw(CRenderContext& ctx) override {
             g_overviewScaledRender = m_active;
             g_overviewScaledClip   = m_active ? m_clip : std::nullopt;
             g_overviewScaledAlpha  = m_active ? m_alpha : 1.F;
+            // Preview draws must not consume frame callbacks or presentation feedback
+            // for surfaces that the normal scene already handles.
+            ctx.m_blockSurfaceFeedback = m_active;
             return {};
         }
 
@@ -110,10 +122,6 @@ namespace {
         }
 
         bool undiscardable(CRenderContext&) override {
-            return true;
-        }
-
-        bool disableSimplification(CRenderContext&) override {
             return true;
         }
 
@@ -270,6 +278,35 @@ namespace {
         return ((is_solitary_blocked_t)g_isSolitaryBlockedHook->m_original)(thisptr, full);
     }
 
+    // All-monitors and live tape previews show every workspace on every output. Surface
+    // damage only reaches the owning monitor, so propagate content updates to every view.
+    void hookDamageSurface(void* thisptr, SP<CWLSurfaceResource> surface, double x, double y,
+                           double scale) {
+        ((damage_surface_t)g_damageSurfaceHook->m_original)(thisptr, surface, x, y, scale);
+        if (!surface || !overviewActive())
+            return;
+
+        const auto WLSURFACE = Desktop::View::CWLSurface::fromResource(surface);
+        const auto VIEW      = WLSURFACE ? WLSURFACE->view() : nullptr;
+        const auto TYPE      = VIEW ? VIEW->type() : Desktop::View::VIEW_TYPE_LAYER_SURFACE;
+        if (TYPE != Desktop::View::VIEW_TYPE_WINDOW &&
+            TYPE != Desktop::View::VIEW_TYPE_SUBSURFACE && TYPE != Desktop::View::VIEW_TYPE_POPUP)
+            return;
+
+        Overview::controller().damageAll();
+    }
+
+    // Scaled previews are drawn through a renderModif, but Hyprland derives opaque
+    // regions from the untransformed window box. Treat window surfaces as non-opaque
+    // while an overview is active so the overlay wallpaper/background remains intact.
+    CRegion hookSurfaceOpaqueRegion(void* thisptr, CRenderContext& ctx) {
+        const auto* ELEMENT = static_cast<const CSurfacePassElement*>(thisptr);
+        const auto  MONITOR = ctx.m_data.pMonitor.lock();
+        if (ELEMENT && ELEMENT->m_data.pWindow && MONITOR && overviewActiveForMonitor(MONITOR))
+            return {};
+        return ((surface_opaque_region_t)g_surfaceOpaqueRegionHook->m_original)(thisptr, ctx);
+    }
+
     void releaseHook(CFunctionHook*& hook) {
         if (!hook)
             return;
@@ -286,6 +323,8 @@ namespace {
         releaseHook(g_blurOptimizationsHook);
         releaseHook(g_shouldRenderWindowHook);
         releaseHook(g_isSolitaryBlockedHook);
+        releaseHook(g_damageSurfaceHook);
+        releaseHook(g_surfaceOpaqueRegionHook);
         g_renderWindow         = nullptr;
         g_hooksInitialized     = false;
         g_overviewScaledRender = false;
@@ -624,6 +663,21 @@ bool initializeRenderHooks() {
 
     if (!hookSymbol("isSolitaryBlocked", "_ZN7Monitor8CMonitor17isSolitaryBlockedEb",
                     (void*)&hookIsSolitaryBlocked, g_isSolitaryBlockedHook)) {
+        releaseHooks();
+        return false;
+    }
+
+    if (!hookSymbol("damageSurface",
+                    "_ZN6Render13IHyprRenderer13damageSurfaceEN9Hyprutils6Memory14CSharedPoint"
+                    "erI18CWLSurfaceResourceEEddd",
+                    (void*)&hookDamageSurface, g_damageSurfaceHook)) {
+        releaseHooks();
+        return false;
+    }
+
+    if (!hookSymbol("SurfacePassElement::opaqueRegion",
+                    "_ZN19CSurfacePassElement12opaqueRegionERN6Render14CRenderContextE",
+                    (void*)&hookSurfaceOpaqueRegion, g_surfaceOpaqueRegionHook)) {
         releaseHooks();
         return false;
     }

@@ -41,3 +41,11 @@ CRegion CHyproPassElement::opaqueRegion(Render::CRenderContext&) {
 
     return CBox{{0, 0}, view->pMonitor->m_size};
 }
+
+bool CHyproPassElement::requiresFullDamage(Render::CRenderContext&) {
+    // The overview tint, live blur and scale/fade transforms cover the whole monitor.
+    // Client damage (for example a video frame) is partial, so repainting only that
+    // region would composite the overlay over stale swapchain pixels and flicker.
+    const auto view = m_view.lock();
+    return overviewActive() && view && view->pMonitor;
+}

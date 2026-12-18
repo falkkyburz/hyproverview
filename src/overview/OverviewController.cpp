@@ -140,6 +140,11 @@ namespace Overview {
             view->beginClose();
     }
 
+    void CController::damageAll() {
+        for (const auto& view : m_views)
+            view->damage();
+    }
+
     void CController::reset() {
         m_listeners = {};
         for (const auto& view : m_views)

@@ -29,8 +29,8 @@ rectangles. The overview is event-driven once its open/close animation settles
 monitor wallpaper/background layer surfaces (e.g. hyprpaper) instead of showing
 the workspace behind it; the configured `background` color is an optional
 translucent dim over that wallpaper. `background_blur` defaults to `1` live
-blur application before the dim. Use `2` for a stronger blur or `0` to
-disable it. Each uses Hyprland's configured blur provider and pass count.
+blur pass before the dim. Set it to `0` to disable blur; non-zero values enable
+one live blur pass. Each uses Hyprland's configured blur provider and pass count.
 The tape caches workspace membership, then samples current window geometry
 and textures for visible tiles when Hyprland repaints. It does not poll
 inactive workspaces or force clients to produce frames.

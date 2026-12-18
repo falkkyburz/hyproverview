@@ -17,6 +17,7 @@ namespace Overview {
         void open(const PHLMONITOR& monitor, const Hypro::SWindowOverviewOptions& options);
         void routePointer(const Vector2D& globalPos);
         void beginClose();
+        void damageAll();
         void reset();
 
         SP<CCombinedOverview> active() const;

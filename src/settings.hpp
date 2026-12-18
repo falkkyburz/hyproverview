@@ -7,7 +7,7 @@
     X(CIntValue, INTEGER, PMARGIN, "margin", "margin around the window grid", 48)                  \
     X(CColorValue, INTEGER, PBACKGROUND, "background", "overview background color", 0x66101014)    \
     X(CIntValue, INTEGER, PBACKGROUNDBLUR, "background_blur",                                      \
-      "background blur applications (0, 1 or 2)", 1)                                               \
+      "enable overview background blur (0 disables, non-zero enables one live blur)", 1)           \
     X(CColorValue, INTEGER, PBORDER, "border_col", "window tile border color", 0x33FFFFFF)         \
     X(CColorValue, INTEGER, PHOVERBORDER, "hover_border_col", "selected window tile border color", \
       0xEE66CCFF)                                                                                  \

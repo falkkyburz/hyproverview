@@ -18,6 +18,7 @@ class CHyproPassElement : public IPassElement {
     bool                          needsPrecomputeBlur(Render::CRenderContext& ctx) override;
     std::optional<CBox>           boundingBox(Render::CRenderContext& ctx) override;
     CRegion                       opaqueRegion(Render::CRenderContext& ctx) override;
+    bool                          requiresFullDamage(Render::CRenderContext& ctx) override;
 
     const char*                   passName() override {
         return "CHyproPassElement";
@@ -29,5 +30,5 @@ class CHyproPassElement : public IPassElement {
 
   private:
     WP<CCombinedOverview> m_view;
-    bool m_foreground = false;
+    bool                  m_foreground = false;
 };

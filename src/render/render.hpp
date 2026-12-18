@@ -37,7 +37,8 @@ bool initializeRenderHooks();
 void shutdownRenderHooks();
 
 // Used by the renderWorkspace/shouldRenderWindow/isSolitaryBlocked hooks.
-bool       overviewActiveForMonitor(PHLMONITOR monitor);
+bool overviewActive();
+bool overviewActiveForMonitor(PHLMONITOR monitor);
 
 // Optional callback used by the renderWorkspace hook to draw the combined overview in
 // place of the normal monitor workspace. When unset (or for another monitor) the hook
