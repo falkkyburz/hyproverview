@@ -38,10 +38,10 @@ commit, plugin commit and results. Do not use real confidential text.
    press `1`–`9`; confirm it switches to that numbered workspace and closes,
    including creating a missing workspace. Confirm digits type a filter instead
    in filter mode.
-7. **Monitor labels:** Open in `monitor_scope = "all"` and verify monitor names
-   are hidden by default. Set `tape_show_monitor_names = 1` and verify they
+7. **Monitor labels:** Open in `monitor_scope = "all"` and verify monitor labels
+   are hidden by default. Set `tape_monitor_label = "name"` and verify names
    appear on combined workspace tiles, including when refreshing live. Set
-   `tape_show_monitor_numbers = 1` and verify compact `1:1`-style labels use
+   `tape_monitor_label = "number"` and verify compact `1:1`-style labels use
    1-based monitor numbers instead.
 8. **Grid scope:** Repeat with `only_current_workspace=true` on a different
    workspace. Confirm no matches, then switch to `42` and verify the result

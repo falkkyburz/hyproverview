@@ -48,10 +48,8 @@
       "show a placeholder tile for creating a workspace", 1)                                       \
     X(CIntValue, INTEGER, PTAPESHOWSPECIALS, "tape_show_specials",                                 \
       "include special workspaces in the workspace tape", 0)                                       \
-    X(CIntValue, INTEGER, PTAPEMONITORNAMES, "tape_show_monitor_names",                            \
-      "show monitor names on workspace tape labels across monitors", 0)                            \
-    X(CIntValue, INTEGER, PTAPEMONITORNUMBERS, "tape_show_monitor_numbers",                        \
-      "show numeric monitor labels (monitor:workspace) on workspace tape labels", 0)               \
+    X(CStringValue, STRING, PTAPEMONITORLABEL, "tape_monitor_label",                               \
+      "workspace tape monitor labels: off, name or number", "off")                                 \
     X(CIntValue, INTEGER, PTAPELIVEPREVIEWS, "tape_live_previews",                                 \
       "render live workspace thumbnails on the workspace tape", 1)                                 \
     X(CIntValue, INTEGER, PDRAGTHRESHOLD, "drag_threshold",                                        \

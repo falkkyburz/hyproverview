@@ -1752,9 +1752,11 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
             Render::GL::gl()->renderRect(ctx, dot, multiplyAlpha(TAPE_TEXT_COLOR, VISIBLE),
                                          {.damage = &FULL_DAMAGE, .round = radius});
         }
+        const auto monitorLabel = trimmedLower(configStringOr(PTAPEMONITORLABEL(), "off"));
+        const bool SHOW_MONITOR_NUMBERS =
+            monitorLabel == "number" || monitorLabel == "numbers" || monitorLabel == "numeric";
+        const bool SHOW_MONITOR_NAMES = monitorLabel == "name" || monitorLabel == "names";
         std::vector<std::string> lines{LABEL};
-        const bool               SHOW_MONITOR_NUMBERS = *PTAPEMONITORNUMBERS() != 0;
-        const bool               SHOW_MONITOR_NAMES   = *PTAPEMONITORNAMES() != 0;
         if (monitorScope.showsAllWorkspaces() && entry.workspace &&
             (SHOW_MONITOR_NUMBERS || SHOW_MONITOR_NAMES)) {
             if (const auto source = entry.workspace->m_monitor.lock()) {
