@@ -242,7 +242,7 @@ Accepting a selection or closing dismisses all views together.
 `other-workspaces` excludes each view's current workspace from its grid.
 Set `tape_monitor_label = "name"` to label workspaces with output names such as
 `DP-1 · 2` when multiple monitors' workspaces are shown, or `"number"` for
-compact 1-based labels such as `1:1` for workspace 1 on monitor 1. Default
+compact 1-based labels such as `M1 : 1` for workspace 1 on monitor 1. Default
 `"off"` hides monitor labels.
 
 Set `tape_position` to `"top"` (default), `"bottom"`, `"left"` or `"right"`.
@@ -253,7 +253,7 @@ their source aspect ratio, including portrait displays. Monitor labels are
 hidden by default; `tape_monitor_label = "name"` or `"number"` shows them on
 workspace tiles when multiple monitors are shown (`all` or `per-monitor`).
 Names move below the workspace label on narrow tiles; numeric labels stay in
-`monitor:workspace` form.
+`M<monitor> : <workspace>` form.
 
 Set `move_to_overview_monitor = 1` to move the accepted workspace — or the
 workspace containing the accepted window — to the monitor where the overview

@@ -41,7 +41,7 @@ commit, plugin commit and results. Do not use real confidential text.
 7. **Monitor labels:** Open in `monitor_scope = "all"` and verify monitor labels
    are hidden by default. Set `tape_monitor_label = "name"` and verify names
    appear on combined workspace tiles, including when refreshing live. Set
-   `tape_monitor_label = "number"` and verify compact `1:1`-style labels use
+   `tape_monitor_label = "number"` and verify compact `M1 : 1`-style labels use
    1-based monitor numbers instead.
 8. **Grid scope:** Repeat with `only_current_workspace=true` on a different
    workspace. Confirm no matches, then switch to `42` and verify the result
