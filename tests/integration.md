@@ -30,7 +30,14 @@ commit, plugin commit and results. Do not use real confidential text.
    the named workspace matches. Search `terminal studio`, rename `42` to
    `studio` without closing the overview and check that the result appears.
    Search `terminal 42` to confirm that the number still matches.
-6. **Grid scope:** Repeat with `only_current_workspace=true` on a different
+6. **Direct workspace numbers:** Open the overview in navigation mode and
+   press `1`–`9`; confirm it switches to that numbered workspace and closes,
+   including creating a missing workspace. Confirm digits type a filter instead
+   in filter mode.
+7. **Monitor labels:** Open in `monitor_scope = "all"` and verify monitor names
+   are hidden by default. Set `tape_show_monitor_names = 1` and verify they
+   appear on combined workspace tiles, including when refreshing live.
+8. **Grid scope:** Repeat with `only_current_workspace=true` on a different
    workspace. Confirm no matches, then switch to `42` and verify the result
    appears. Drop it on another workspace and verify it leaves the grid but
    remains on the tape. Close and reopen with `open filter` and verify an

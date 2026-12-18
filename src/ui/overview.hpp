@@ -131,6 +131,7 @@ class CCombinedOverview {
     double                                animationVisibleAmount() const;
     bool                                  animationComplete() const;
     void                                  applyDropTarget(const Hypro::SDropTarget& target);
+    void                                  switchToWorkspaceNumber(int number);
     PHLWORKSPACE                          createWorkspaceAfterLastNumbered();
     bool                                  hasOverlaySurface() const;
     bool                                  hasOpaqueOverlaySurface() const;

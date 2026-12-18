@@ -184,16 +184,29 @@ namespace Hypro {
         return bindings;
     }
 
+    std::optional<int> workspaceNumberForKeysym(xkb_keysym_t keysym) {
+        if (keysym >= XKB_KEY_1 && keysym <= XKB_KEY_9)
+            return static_cast<int>(keysym - XKB_KEY_0);
+        if (keysym >= XKB_KEY_KP_1 && keysym <= XKB_KEY_KP_9)
+            return static_cast<int>(keysym - XKB_KEY_KP_0);
+        return std::nullopt;
+    }
+
     EKeyAction classifyKey(const SKeyBindings& bindings, bool filterMode, const SKeyChord& pressed,
                            bool producesText) {
         const auto KEYSYM = pressed.keysym;
         const auto MODS   = pressed.mods;
         // Unhandled input would otherwise reach the client behind the overview.
         const bool GLOBAL_CHORD = (MODS & (MOD_ALT | MOD_SUPER)) != 0;
-        const auto unbound = GLOBAL_CHORD || isModifierKeysym(KEYSYM) ? EKeyAction::PASS :
-                                                                      EKeyAction::SWALLOW;
-        if (!filterMode)
-            return firstMatch(NAVIGATION_RULES, bindings, pressed).value_or(unbound);
+        const auto unbound =
+            GLOBAL_CHORD || isModifierKeysym(KEYSYM) ? EKeyAction::PASS : EKeyAction::SWALLOW;
+        if (!filterMode) {
+            if (const auto ACTION = firstMatch(NAVIGATION_RULES, bindings, pressed))
+                return *ACTION;
+            if ((MODS & (MOD_CTRL | MOD_ALT | MOD_SUPER)) == 0 && workspaceNumberForKeysym(KEYSYM))
+                return EKeyAction::WORKSPACE_NUMBER;
+            return unbound;
+        }
 
         if (const auto ACTION = firstMatch(FILTER_RULES, bindings, pressed))
             return *ACTION;

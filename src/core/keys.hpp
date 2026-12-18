@@ -94,6 +94,7 @@ namespace Hypro {
         RIGHT,
         WORKSPACE_LEFT,
         WORKSPACE_RIGHT,
+        WORKSPACE_NUMBER,
         UP,
         DOWN,
         DEFAULT_ACTION,
@@ -106,6 +107,8 @@ namespace Hypro {
         INSERT_TEXT,
         SWALLOW,
     };
+
+    std::optional<int> workspaceNumberForKeysym(xkb_keysym_t keysym);
 
     EKeyAction classifyKey(const SKeyBindings& bindings, bool filterMode, const SKeyChord& pressed,
                            bool producesText);

@@ -160,6 +160,10 @@ bool CCombinedOverview::handleKeyPress(const IKeyboard::SKeyEvent& event) {
             if (!editFilter(KEYSYM, TEXT, MODS))
                 setFilterQuery(filterQuery + TEXT);
             break;
+        case EKeyAction::WORKSPACE_NUMBER:
+            if (const auto number = Hypro::workspaceNumberForKeysym(KEYSYM))
+                switchToWorkspaceNumber(*number);
+            break;
         case EKeyAction::LEFT:
         case EKeyAction::RIGHT:
         case EKeyAction::UP:

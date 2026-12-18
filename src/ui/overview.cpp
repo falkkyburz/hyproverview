@@ -964,6 +964,55 @@ void CCombinedOverview::moveWorkspaceToOverviewMonitor(const PHLWORKSPACE& works
                                                                         true, true);
 }
 
+void CCombinedOverview::switchToWorkspaceNumber(int number) {
+    if (closing || number < 1 || number > 9 || !pMonitor)
+        return;
+
+    for (size_t i = 0; i < workspaces.size(); ++i) {
+        const auto WORKSPACE = workspaces[i].workspace;
+        if (!WORKSPACE)
+            continue;
+        if (const auto ID = WORKSPACE->numberedID(); ID && *ID == static_cast<uint32_t>(number)) {
+            selectWorkspace(static_cast<int>(i), true);
+            close(false);
+            return;
+        }
+    }
+
+    const auto   MONITOR = pMonitor.lock();
+    PHLWORKSPACE workspace;
+    for (PHLWORKSPACE candidate : State::Workspace::state()->workspacesCopy()) {
+        if (!candidate)
+            continue;
+        if (const auto ID = candidate->numberedID(); ID && *ID == static_cast<uint32_t>(number)) {
+            workspace = candidate;
+            break;
+        }
+    }
+    if (!workspace) {
+        workspace = State::Workspace::state()->createNumbered(
+            Workspace::SWorkspaceNumberedID{static_cast<uint32_t>(number)}, MONITOR);
+        if (workspace)
+            workspace->ready();
+    }
+    if (!workspace)
+        return;
+
+    auto targetMonitor = workspace->m_monitor.lock();
+    if (*PMOVETOOVERVIEWMONITOR() != 0) {
+        moveWorkspaceToOverviewMonitor(workspace);
+        targetMonitor = MONITOR;
+    }
+    if (!targetMonitor)
+        targetMonitor = MONITOR;
+    if (targetMonitor)
+        targetMonitor->changeWorkspace(workspace);
+    workspacesDirty = true;
+    windowsDirty    = true;
+    damage();
+    close(false);
+}
+
 PHLWORKSPACE CCombinedOverview::createWorkspaceAfterLastNumbered() {
     const auto MONITOR = pMonitor.lock();
     if (!MONITOR)
@@ -1700,7 +1749,7 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
                                          {.damage = &FULL_DAMAGE, .round = radius});
         }
         std::vector<std::string> lines{LABEL};
-        if (monitorScope.combined() && entry.workspace) {
+        if (monitorScope.combined() && entry.workspace && *PTAPEMONITORNAMES() != 0) {
             if (const auto source = entry.workspace->m_monitor.lock()) {
                 const auto combined = source->m_name + " · " + lines.front();
                 if (tape.boxPx.w >= (combined.size() + 1) * TAPE_TEXT_SIZE)

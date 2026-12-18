@@ -190,6 +190,20 @@ static void testNavigationKeys() {
            "shift+return did not bring");
     expect(nav(XKB_KEY_Escape, 0) == EKeyAction::CLOSE, "escape did not close");
     expect(nav(XKB_KEY_slash, 0) == EKeyAction::TOGGLE_FILTER, "slash did not toggle filter");
+    expect(Hypro::workspaceNumberForKeysym(XKB_KEY_1) == 1 &&
+               Hypro::workspaceNumberForKeysym(XKB_KEY_9) == 9 &&
+               Hypro::workspaceNumberForKeysym(XKB_KEY_KP_5) == 5 &&
+               !Hypro::workspaceNumberForKeysym(XKB_KEY_0),
+           "workspace number mapping failed");
+    expect(nav(XKB_KEY_1, 0) == EKeyAction::WORKSPACE_NUMBER &&
+               nav(XKB_KEY_9, 0) == EKeyAction::WORKSPACE_NUMBER &&
+               nav(XKB_KEY_KP_5, 0) == EKeyAction::WORKSPACE_NUMBER,
+           "number key did not request a workspace switch");
+    expect(nav(XKB_KEY_1, Hypro::MOD_SHIFT) == EKeyAction::WORKSPACE_NUMBER &&
+               nav(XKB_KEY_1, Hypro::MOD_CTRL) == EKeyAction::SWALLOW &&
+               nav(XKB_KEY_1, Hypro::MOD_ALT) == EKeyAction::PASS &&
+               nav(XKB_KEY_0, 0) == EKeyAction::SWALLOW,
+           "number modifiers or out-of-range digits misbehaved");
     expect(nav(XKB_KEY_comma, 0) == EKeyAction::WORKSPACE_LEFT,
            "tape_left did not select the previous workspace");
     expect(nav(XKB_KEY_period, 0) == EKeyAction::WORKSPACE_RIGHT,
@@ -249,6 +263,8 @@ static void testFilterKeys() {
     };
 
     expect(filter(XKB_KEY_a, 0, true) == EKeyAction::INSERT_TEXT, "printable key not typed");
+    expect(filter(XKB_KEY_3, 0, true) == EKeyAction::INSERT_TEXT,
+           "number key switched workspaces in filter mode");
     expect(filter(XKB_KEY_q, 0, true) == EKeyAction::INSERT_TEXT,
            "navigation close key fired in filter mode");
     expect(filter(XKB_KEY_space, 0, true) == EKeyAction::INSERT_TEXT,

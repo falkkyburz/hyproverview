@@ -154,6 +154,9 @@ Every input mode works on its own and in combination:
   direct workspace switching cycles through existing workspaces only.
 - `Ctrl+h` / `Ctrl+l` move the workspace tape selection and switch the monitor
   to that workspace; pressing it on the `+` placeholder creates a workspace.
+- `1`–`9` (top row or keypad) switch directly to that numbered workspace and
+  close the overview, creating the workspace if needed. In filter mode numbers
+  type into the search box instead.
 - `Return`/`space`/`g`/`f` focus the selected window; `b` brings it to the
   current workspace; `Shift+b` replaces the initial window.
 - The default overview starts in navigation mode. Unbound typing is ignored;
@@ -222,7 +225,7 @@ with `hyprctl getoption plugin:hyproverview:window_order`.
 | --- | --- | --- |
 | `"current"` (default) | Focused monitor | Local only |
 | `"per-monitor"` | Every active, non-mirrored monitor | Each monitor has its own local grid and tape |
-| `"all"` | Focused monitor | Combined grid and tape, with output names such as `DP-1 · 2` |
+| `"all"` | Focused monitor | Combined grid and tape; set `tape_show_monitor_names = 1` to label workspaces with output names such as `DP-1 · 2` |
 
 In `"per-monitor"` mode, move the pointer to choose which monitor receives
 keyboard input. Each view keeps its own search and selection. Drag to a
@@ -234,8 +237,9 @@ Set `tape_position` to `"top"` (default), `"bottom"`, `"left"` or `"right"`.
 `"up"` and `"down"` are aliases for top and bottom. `tape_height` sets the
 thickness in logical pixels (width for side tapes). Each monitor sizes its
 grid independently, reserving at least half for windows. Thumbnails keep
-their source aspect ratio, including portrait displays. On narrow tiles the
-output name appears below the workspace label.
+their source aspect ratio, including portrait displays. Monitor names are
+hidden by default; with `tape_show_monitor_names = 1` they appear on combined
+workspace tiles, or below the label on narrow tiles.
 
 Set `move_to_overview_monitor = 1` to move the accepted workspace — or the
 workspace containing the accepted window — to the monitor where the overview
@@ -308,7 +312,7 @@ Hyprland's keyboard settings.
   `tape_active_border_col`, `tape_active_background`, `tape_drop_border_col`,
   `tape_drop_background`, `tape_placeholder_col`, `tape_text_color`,
   `tape_text_size`
-- `show_new_workspace`, `tape_show_specials`, `tape_live_previews`, `drag_threshold`
+- `show_new_workspace`, `tape_show_specials`, `tape_show_monitor_names`, `tape_live_previews`, `drag_threshold`
 - `gesture_open`, `gesture_open_fingers`, `gesture_open_distance` (set
   `gesture_open = 0` to leave touchpad swipes to Hyprland `hl.gesture`
   callbacks that use `hl.plugin.hyproverview.navigate`)
