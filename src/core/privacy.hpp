@@ -8,8 +8,8 @@ namespace Hypro {
       public:
         explicit CMonitorScope(std::string_view setting = "current") {
             const auto mode = trimmedLower(setting);
-            all             = mode == "all";
-            separate        = mode == "per-monitor";
+            all             = mode == "all" || mode == "all-monitors";
+            separate        = mode == "per-monitor" || mode == "all-monitors";
         }
 
         bool perMonitor() const {

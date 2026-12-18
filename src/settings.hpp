@@ -12,8 +12,8 @@
     X(CColorValue, INTEGER, PHOVERBORDER, "hover_border_col", "selected window tile border color", \
       0xEE66CCFF)                                                                                  \
     X(CIntValue, INTEGER, PBORDERSIZE, "border_size", "window tile border size", 3)                \
-    X(CStringValue, STRING, PMONITORSCOPE, "monitor_scope", "scope: current, all or per-monitor",  \
-      "current")                                                                                   \
+    X(CStringValue, STRING, PMONITORSCOPE, "monitor_scope",                                        \
+      "scope: current, all, per-monitor or all-monitors", "current")                               \
     X(CIntValue, INTEGER, PNAVIGATIONWRAP, "navigation_wrap", "wrap grid and tape navigation", 0)  \
     X(CStringValue, STRING, PWINDOWORDER, "window_order", "order: natural, app, workspace or mru", \
       "natural")                                                                                   \

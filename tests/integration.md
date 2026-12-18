@@ -10,9 +10,12 @@ commit, plugin commit and results. Do not use real confidential text.
    `monitor_scope = "per-monitor"`, the first output's grid and search still
    exclude `second-only`, but every output's workspace tape lists the second
    output's workspace and can target it. Set `monitor_scope = "all"`, reopen,
-   and confirm the window appears in the combined grid. Move its workspace
-   between outputs with the overview open and check that the default scope
-   follows ownership after restoring `current` and reopening.
+   and confirm the window appears in the combined grid. Set
+   `monitor_scope = "all-monitors"`, reopen, and confirm the overview appears
+   on both outputs with `second-only` visible in each combined grid and
+   filterable from either output; accepting on one output dismisses both.
+   Move its workspace between outputs with the overview open and check that
+   the default scope follows ownership after restoring `current` and reopening.
 2. **Session lock:** Schedule the test desktop's normal locker, then open
    the overview in filter mode and type `test-query`. Lock during key repeat.
    Confirm only the locker is visible on both outputs and receives input.

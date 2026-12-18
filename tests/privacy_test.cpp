@@ -18,13 +18,16 @@ int main() {
 
     const Hypro::CMonitorScope global(" ALL ");
     const Hypro::CMonitorScope separate(" Per-Monitor ");
+    const Hypro::CMonitorScope mirrored(" All-Monitors ");
     assert(separate.perMonitor() && !global.perMonitor() && !local.perMonitor());
+    assert(mirrored.perMonitor() && mirrored.combined());
     assert(separate.showsAllWorkspaces() && global.showsAllWorkspaces() &&
-           !local.showsAllWorkspaces());
+           mirrored.showsAllWorkspaces() && !local.showsAllWorkspaces());
     assert(separate.includes(first, first) && separate.includes(second, second));
     assert(!separate.includes(first, second) && !separate.includes(second, first));
     assert(!Hypro::CMonitorScope("per monitor").perMonitor());
     assert(global.includes(first, second));
+    assert(mirrored.includes(first, second) && mirrored.includes(second, first));
     owner.reset();
     assert(!global.includes(first, owner.lock()));
     assert(!global.includes(owner.lock(), second));
