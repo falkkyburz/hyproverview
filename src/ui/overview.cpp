@@ -1764,7 +1764,7 @@ void CCombinedOverview::drawForeground(Render::CRenderContext& ctx) {
                     const auto NUMBER = std::max<int64_t>(1, source->m_id + 1);
                     lines.front()     = "M" + std::to_string(NUMBER) + " : " + lines.front();
                 } else {
-                    const auto combined = source->m_name + " · " + lines.front();
+                    const auto combined = source->m_name + " : " + lines.front();
                     if (tape.boxPx.w >= (combined.size() + 1) * TAPE_TEXT_SIZE)
                         lines.front() = combined;
                     else

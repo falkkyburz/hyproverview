@@ -241,7 +241,7 @@ source monitor; releasing the pointer on another monitor cancels the drag.
 Accepting a selection or closing dismisses all views together.
 `other-workspaces` excludes each view's current workspace from its grid.
 Set `tape_monitor_label = "name"` to label workspaces with output names such as
-`DP-1 · 2` when multiple monitors' workspaces are shown, or `"number"` for
+`DP-1 : 2` when multiple monitors' workspaces are shown, or `"number"` for
 compact 1-based labels such as `M1 : 1` for workspace 1 on monitor 1. Default
 `"off"` hides monitor labels.
 
