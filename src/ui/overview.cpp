@@ -180,6 +180,21 @@ namespace {
             return left.has_value();
         return lhs->addressableName() < rhs->addressableName();
     }
+
+    // Only full-screen overlay layers (screenshot/region pickers) should suspend the
+    // overview. Notification panels and similar widgets also use the overlay layer
+    // but only cover a small part of the output.
+    bool layerCoversMonitor(const PHLMONITOR& monitor, const CBox& geometry) {
+        constexpr double EDGE_EPSILON = 0.5;
+        if (!monitor || geometry.w <= 0 || geometry.h <= 0)
+            return false;
+
+        const auto& POS  = monitor->m_position;
+        const auto& SIZE = monitor->m_size;
+        return geometry.x <= POS.x + EDGE_EPSILON && geometry.y <= POS.y + EDGE_EPSILON &&
+            geometry.x + geometry.w >= POS.x + SIZE.x - EDGE_EPSILON &&
+            geometry.y + geometry.h >= POS.y + SIZE.y - EDGE_EPSILON;
+    }
 }
 
 CCombinedOverview::CCombinedOverview(const PHLMONITOR&             monitor,
@@ -1302,7 +1317,7 @@ bool CCombinedOverview::hasOverlaySurface() const {
         return false;
     for (const auto& ref : MONITOR->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY]) {
         const auto LAYER = ref.lock();
-        if (!LAYER || !LAYER->mapped())
+        if (!LAYER || !LAYER->mapped() || !layerCoversMonitor(MONITOR, LAYER->m_geometry))
             continue;
         const auto SURFACE = LAYER->wlSurface();
         if (!SURFACE)
@@ -1322,7 +1337,7 @@ bool CCombinedOverview::hasOpaqueOverlaySurface() const {
         return false;
     for (const auto& ref : MONITOR->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY]) {
         const auto LAYER = ref.lock();
-        if (!LAYER || !LAYER->mapped())
+        if (!LAYER || !LAYER->mapped() || !layerCoversMonitor(MONITOR, LAYER->m_geometry))
             continue;
         const auto SURFACE = LAYER->wlSurface();
         if (!SURFACE)
