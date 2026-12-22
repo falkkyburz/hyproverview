@@ -32,10 +32,12 @@
 #include <hyprland/src/input/InputManager.hpp>
 #include <hyprland/src/layout/LayoutManager.hpp>
 #include <hyprland/src/layout/target/Target.hpp>
+#include <hyprland/src/output/Damage.hpp>
 #include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/pointer/PointerController.hpp>
 #include <hyprland/src/pointer/PointerManager.hpp>
 #include <hyprland/src/pointer/cursor/CursorShapeOverrideController.hpp>
+#include <hyprland/src/pointer/cursor/CursorVisibilityController.hpp>
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 #include <hyprland/src/config/shared/complex/ComplexDataTypes.hpp>
@@ -1068,10 +1070,7 @@ void CCombinedOverview::applyDropTarget(const Hypro::SDropTarget& target) {
     // the window presentation/workspace state has fully settled.
     const auto MONITOR = pMonitor.lock();
     if (MONITOR && EventLoop::mgr()) {
-        EventLoop::mgr()->doLater([MONITOR] {
-            if (Render::renderer())
-                Render::renderer()->damageMonitor(MONITOR);
-        });
+        EventLoop::mgr()->doLater([MONITOR] { Monitor::Damage::monitor(MONITOR); });
     }
 }
 
@@ -1170,7 +1169,7 @@ void CCombinedOverview::focusWindow(const PHLWINDOW& window, bool bring, bool re
     if (!window || !window->mapped() || !window->m_workspace)
         return;
 
-    const auto FOCUSSTATE                  = Desktop::focusState();
+    const auto& FOCUSSTATE                 = Desktop::focusState();
     const auto MONITOR                     = pMonitor.lock();
     const auto TARGET_WORKSPACE            = replaceInitial && initialFocusedWorkspace ?
         initialFocusedWorkspace :
@@ -1287,8 +1286,8 @@ void CCombinedOverview::beginClose() {
 }
 
 void CCombinedOverview::damage() {
-    if (pMonitor && Render::renderer())
-        Render::renderer()->damageMonitor(pMonitor.lock());
+    if (auto monitor = pMonitor.lock())
+        Monitor::Damage::monitor(monitor);
 }
 
 bool CCombinedOverview::backgroundBlurEnabled() const {
@@ -1575,7 +1574,7 @@ void CCombinedOverview::render(Render::CRenderContext& ctx) {
 
     Render::IHyprRenderer::addPassElement(ctx, makeUnique<CHyproPassElement>(m_self, true));
 
-    if (Render::renderer()->shouldRenderCursor())
+    if (Pointer::Cursor::visibility()->shouldRender())
         Pointer::mgr()->renderSoftwareCursorsFor(ctx, pMonitor.lock(), Time::steadyNow(),
                                                  ctx.m_data.damage);
 

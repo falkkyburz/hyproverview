@@ -20,6 +20,7 @@
 #include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
 #include <hyprland/src/helpers/math/Math.hpp>
 #include <hyprland/src/helpers/time/Time.hpp>
+#include <hyprland/src/output/Damage.hpp>
 #include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/state/MonitorState.hpp>
 #include <hyprland/src/plugins/HookSystem.hpp>
@@ -70,8 +71,7 @@ namespace {
                                           PHLWORKSPACE workspace, const Time::steady_tp& time,
                                           eSceneMode mode, const Vector2D& translate,
                                           const float& scale);
-    using damage_surface_t     = void (*)(void* thisptr, SP<CWLSurfaceResource> pSurface, double x,
-                                          double y, double scale);
+    using damage_surface_t        = decltype(&Monitor::Damage::surface);
     using surface_opaque_region_t = CRegion (*)(void* thisptr, CRenderContext& ctx);
     using debug_overlay_draw_t    = void (*)(void* thisptr, CRenderContext& ctx);
 
@@ -248,9 +248,8 @@ namespace {
 
     // All-monitors and live tape previews show every workspace on every output. Surface
     // damage only reaches the owning monitor, so propagate content updates to every view.
-    void hookDamageSurface(void* thisptr, SP<CWLSurfaceResource> surface, double x, double y,
-                           double scale) {
-        ((damage_surface_t)g_damageSurfaceHook->m_original)(thisptr, surface, x, y, scale);
+    void hookDamageSurface(SP<CWLSurfaceResource> surface, double x, double y, double scale) {
+        reinterpret_cast<damage_surface_t>(g_damageSurfaceHook->m_original)(surface, x, y, scale);
         if (!surface || !overviewActive())
             return;
 
@@ -609,9 +608,8 @@ bool initializeRenderHooks() {
         return false;
     }
 
-    if (!hookSymbol("damageSurface",
-                    "_ZN6Render13IHyprRenderer13damageSurfaceEN9Hyprutils6Memory14CSharedPoint"
-                    "erI18CWLSurfaceResourceEEddd",
+    if (!hookSymbol("Monitor::Damage::surface",
+                    "_ZN7Monitor6Damage7surfaceEN9Hyprutils6Memory14CSharedPointerI18CWLSurfaceResourceEEddd",
                     (void*)&hookDamageSurface, g_damageSurfaceHook)) {
         releaseHooks();
         return false;

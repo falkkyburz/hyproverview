@@ -4,7 +4,10 @@
 #define WLR_USE_UNSTABLE
 
 #include <hyprland/src/desktop/DesktopTypes.hpp>
+#include <hyprland/src/devices/IKeyboard.hpp>
+#include <hyprland/src/devices/IPointer.hpp>
 #include <hyprland/src/event/EventBus.hpp>
+#include <hyprland/src/input/Keys.hpp>
 #include <xkbcommon/xkbcommon.h>
 
 #include <chrono>
